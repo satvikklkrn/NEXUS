@@ -1,0 +1,12 @@
+{
+  "name": "Vya.pora",
+  "short_name": "Vya.pora",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#1E3A8A",
+  "description": "Vya.pora — Sync it, Trust it.... Offline-first merchant management.",
+  "orientation": "any",
+  "prefer_related_applications": false
+}
+
