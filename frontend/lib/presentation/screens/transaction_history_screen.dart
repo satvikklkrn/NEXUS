@@ -23,6 +23,7 @@ class TransactionHistoryScreen extends StatefulWidget {
 
 class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   String _filter = 'all'; // all | sales | payments | stock
+  int _visibleLimit = 40;
 
   @override
   Widget build(BuildContext context) {
@@ -187,9 +188,22 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                         message: 'Create a sale or collect a payment to populate history.',
                       )
                     : ListView.separated(
-                        itemCount: filteredTxs.length,
+                        itemCount: filteredTxs.length > _visibleLimit
+                            ? _visibleLimit + 1
+                            : filteredTxs.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 8),
                         itemBuilder: (context, index) {
+                          if (index >= _visibleLimit) {
+                            return Center(
+                              child: OutlinedButton(
+                                onPressed: () =>
+                                    setState(() => _visibleLimit += 40),
+                                child: Text(
+                                  'Load More (${filteredTxs.length - _visibleLimit} remaining)',
+                                ),
+                              ),
+                            );
+                          }
                           final t = filteredTxs[index];
                           return Card(
                             child: ListTile(

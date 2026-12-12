@@ -87,7 +87,11 @@ def test_idempotent_operations_and_server_recalculation(tmp_path: Path) -> None:
         ],
     }
 
-    res1 = client.post("/api/v1/sync/operations", json=batch)
+    res1 = client.post(
+        "/api/v1/sync/operations",
+        json=batch,
+        headers={"X-Merchant-Id": merchant_id},
+    )
     assert res1.status_code == 200
     assert [a["status"] for a in res1.json()["acknowledgements"]] == [
         "accepted",
@@ -97,7 +101,11 @@ def test_idempotent_operations_and_server_recalculation(tmp_path: Path) -> None:
     ]
 
     # Duplicate delivery (Test D)
-    res2 = client.post("/api/v1/sync/operations", json=batch)
+    res2 = client.post(
+        "/api/v1/sync/operations",
+        json=batch,
+        headers={"X-Merchant-Id": merchant_id},
+    )
     assert res2.status_code == 200
     assert [a["status"] for a in res2.json()["acknowledgements"]] == [
         "duplicate",
@@ -106,7 +114,11 @@ def test_idempotent_operations_and_server_recalculation(tmp_path: Path) -> None:
         "duplicate",
     ]
 
-    changes = client.get("/api/v1/sync/changes", params={"merchant_id": merchant_id})
+    changes = client.get(
+        "/api/v1/sync/changes",
+        params={"merchant_id": merchant_id},
+        headers={"X-Merchant-Id": merchant_id},
+    )
     assert changes.status_code == 200
     data = changes.json()
     assert len(data["sales"]) == 1
@@ -124,6 +136,7 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
     # Seed customer and product
     client.post(
         "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
         json={
             "merchant_id": merchant_id,
             "operations": [
@@ -156,6 +169,7 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
     # Device 1 updates customer (v1 -> v2)
     u1 = client.post(
         "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
         json={
             "merchant_id": merchant_id,
             "operations": [
@@ -178,6 +192,7 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
     # Device 2 updates customer with stale base_version=1 -> conflict (Test E)
     u2 = client.post(
         "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
         json={
             "merchant_id": merchant_id,
             "operations": [
@@ -197,12 +212,17 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
     )
     assert u2.json()["acknowledgements"][0]["status"] == "conflict"
 
-    conflicts = client.get("/api/v1/sync/conflicts", params={"merchant_id": merchant_id}).json()
+    conflicts = client.get(
+        "/api/v1/sync/conflicts",
+        params={"merchant_id": merchant_id},
+        headers={"X-Merchant-Id": merchant_id},
+    ).json()
     assert len(conflicts) == 1
     conflict_id = conflicts[0]["id"]
 
     resolved = client.post(
         "/api/v1/sync/conflicts/resolve",
+        headers={"X-Merchant-Id": merchant_id},
         json={
             "merchant_id": merchant_id,
             "conflict_id": conflict_id,
@@ -215,6 +235,7 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
     # Inventory movements from two devices (Test F: 20 + 5 - 3 = 22)
     m = client.post(
         "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
         json={
             "merchant_id": merchant_id,
             "operations": [
@@ -244,9 +265,17 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
         },
     )
     assert [a["status"] for a in m.json()["acknowledgements"]] == ["accepted", "accepted"]
-    changes = client.get("/api/v1/sync/changes", params={"merchant_id": merchant_id}).json()
+    changes = client.get(
+        "/api/v1/sync/changes",
+        params={"merchant_id": merchant_id},
+        headers={"X-Merchant-Id": merchant_id},
+    ).json()
     assert changes["products"][0]["current_stock"] == 22
     assert changes["customers"][0]["name"] == "Kiran Mart"
+
+    # Missing X-Merchant-Id returns 403
+    missing_hdr = client.get("/api/v1/sync/status", params={"merchant_id": merchant_id})
+    assert missing_hdr.status_code == 403
 
     # Account ownership mismatch returns 403
     forbidden = client.get(
@@ -255,4 +284,17 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
         headers={"X-Merchant-Id": "other-merchant"},
     )
     assert forbidden.status_code == 403
+
+    # Invalid API key returns 401 when API key is configured
+    settings = get_settings()
+    settings.api_key = "super-secret-backend-key"
+    try:
+        unauth = client.get(
+            "/api/v1/sync/status",
+            params={"merchant_id": merchant_id},
+            headers={"X-Merchant-Id": merchant_id, "X-API-Key": "wrong-key"},
+        )
+        assert unauth.status_code == 401
+    finally:
+        settings.api_key = ""
 

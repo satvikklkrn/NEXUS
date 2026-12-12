@@ -9,6 +9,7 @@ abstract class CustomerRepository {
     required String phone,
     String address = '',
     double openingBalance = 0.0,
+    DateTime? dueDate,
     String notes = '',
   });
   Future<Customer> update(Customer customer);
@@ -96,6 +97,52 @@ abstract class ConflictRepository {
   Future<void> markResolved(String conflictId, String details);
 }
 
+abstract class SupplierRepository {
+  Future<List<Supplier>> getAll({String query = ''});
+  Future<Supplier?> getById(String id);
+  Future<Supplier> add({
+    required String name,
+    required String phone,
+    String address = '',
+    double openingPayable = 0.0,
+    String notes = '',
+  });
+  Future<Supplier> update(Supplier supplier);
+  Future<SupplierTransaction> recordPurchase({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  });
+  Future<SupplierTransaction> recordPayment({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  });
+  Future<List<SupplierTransaction>> getTransactions({String? supplierId});
+}
+
+abstract class TeamRepository {
+  Future<List<TeamMember>> getMembers();
+  Future<TeamMember> inviteMember({
+    required String name,
+    required String phone,
+    required String role,
+    required String relationship,
+    required String deviceName,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  });
+  Future<TeamMember> updatePermissions({
+    required String memberId,
+    required String role,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  });
+  Future<void> revokeAccess(String memberId);
+}
+
 /// Platform-independent database facade backed by SQLite (Android)
 /// or IndexedDB (Web).
 abstract class VyaporaDatabase {
@@ -107,6 +154,8 @@ abstract class VyaporaDatabase {
   SettingsRepository get settings;
   OutboxRepository get outbox;
   ConflictRepository get conflicts;
+  SupplierRepository get suppliers;
+  TeamRepository get team;
 
   Future<void> init();
   Future<void> close();

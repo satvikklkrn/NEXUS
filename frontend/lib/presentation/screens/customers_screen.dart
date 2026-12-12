@@ -32,10 +32,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final addressCtrl = TextEditingController(text: existing?.address ?? '');
     final balCtrl = TextEditingController(text: '0');
     final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+    DateTime? selectedDueDate = existing?.dueDate;
 
     final saved = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
         title: Text(existing == null ? 'Add Customer' : 'Edit Customer'),
         content: SizedBox(
           width: 420,
@@ -85,6 +87,45 @@ class _CustomersScreenState extends State<CustomersScreen> {
                     ),
                   ],
                   const SizedBox(height: 12),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Payment Due Date (optional)'),
+                    subtitle: Text(
+                      selectedDueDate != null
+                          ? DateFormat.yMMMd().format(selectedDueDate!.toLocal())
+                          : 'Not set',
+                    ),
+                    trailing: Wrap(
+                      spacing: 4,
+                      children: [
+                        if (selectedDueDate != null)
+                          IconButton(
+                            onPressed: () =>
+                                setDialogState(() => selectedDueDate = null),
+                            icon: const Icon(Icons.clear, size: 18),
+                          ),
+                        TextButton(
+                          onPressed: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: selectedDueDate ?? DateTime.now(),
+                              firstDate: DateTime.now().subtract(
+                                const Duration(days: 365),
+                              ),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 365 * 2),
+                              ),
+                            );
+                            if (picked != null) {
+                              setDialogState(() => selectedDueDate = picked);
+                            }
+                          },
+                          child: const Text('Pick Date'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   TextFormField(
                     controller: notesCtrl,
                     maxLines: 2,
@@ -110,6 +151,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           ),
         ],
       ),
+      ),
     );
 
     if (saved != true || !mounted) return;
@@ -120,6 +162,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
           phone: phoneCtrl.text,
           address: addressCtrl.text,
           openingBalance: double.tryParse(balCtrl.text.trim()) ?? 0.0,
+          dueDate: selectedDueDate,
           notes: notesCtrl.text,
         );
       } else {
@@ -128,6 +171,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
           name: nameCtrl.text,
           phone: phoneCtrl.text,
           address: addressCtrl.text,
+          dueDate: selectedDueDate,
+          clearDueDate: selectedDueDate == null,
           notes: notesCtrl.text,
         );
       }

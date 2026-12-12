@@ -4,6 +4,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../core/app_config.dart';
+import '../../data/local/vyapora_db_factory.dart';
 import '../../data/remote/sync_api_client.dart';
 import '../../domain/models/merchant_transaction.dart';
 import '../../domain/models/phase2_models.dart';
@@ -11,6 +12,7 @@ import '../../domain/models/sync_models.dart';
 import '../../domain/repositories/merchant_repositories.dart';
 import '../../domain/services/billing_service.dart';
 import '../../domain/services/dashboard_service.dart';
+import '../../domain/services/demo_data_seeder.dart';
 import '../../domain/services/inventory_service.dart';
 import '../../domain/services/ledger_service.dart';
 import '../../domain/services/payment_service.dart';
@@ -18,39 +20,91 @@ import '../../domain/services/sync_service.dart';
 import '../../domain/services/transaction_history_service.dart';
 import 'merchant_controller.dart';
 
-/// Phase 03/04/05 Workspace Controller backed by [VyaporaDatabase],
-/// dedicated domain services, and [SyncService].
+/// Phase 03/04/05/07 Workspace Controller backed by [VyaporaDatabase],
+/// dedicated domain services, [SyncService], and isolated Hackathon Demo Mode.
 class WorkspaceController extends ChangeNotifier {
   WorkspaceController({
-    required this.database,
+    required VyaporaDatabase database,
     required this.merchantController,
+    VyaporaDatabase? demoDatabaseOverride,
     SyncApiClient? apiClient,
     Connectivity? connectivity,
-  })  : ledgerService = LedgerService(database),
-        billingService = BillingService(database),
-        paymentService = PaymentService(database),
-        inventoryService = InventoryService(database),
-        historyService = TransactionHistoryService(database),
-        dashboardService = DashboardService(database),
-        syncService = SyncService(
-          database: database,
-          apiClient: apiClient ?? merchantController.apiClient,
-          merchantId: AppConfig.defaultMerchantId,
-        ),
+  })  : _realDatabase = database,
+        _activeDatabase = database,
+        _demoDatabaseOverride = demoDatabaseOverride,
+        _apiClient = apiClient ?? merchantController.apiClient,
         _connectivity = connectivity ?? Connectivity() {
+    _bindServices(_activeDatabase);
     merchantController.addListener(_onMerchantChanged);
   }
 
-  final VyaporaDatabase database;
+  final VyaporaDatabase _realDatabase;
+  final VyaporaDatabase? _demoDatabaseOverride;
+  VyaporaDatabase _activeDatabase;
+  VyaporaDatabase? _demoDatabase;
+  final SyncApiClient _apiClient;
+
   final MerchantController merchantController;
-  final LedgerService ledgerService;
-  final BillingService billingService;
-  final PaymentService paymentService;
-  final InventoryService inventoryService;
-  final TransactionHistoryService historyService;
-  final DashboardService dashboardService;
-  final SyncService syncService;
+  late LedgerService ledgerService;
+  late BillingService billingService;
+  late PaymentService paymentService;
+  late InventoryService inventoryService;
+  late TransactionHistoryService historyService;
+  late DashboardService dashboardService;
+  late SyncService syncService;
   final Connectivity _connectivity;
+
+  bool _isDemoMode = false;
+  bool get isDemoMode => _isDemoMode;
+  VyaporaDatabase get database => _activeDatabase;
+
+  void _bindServices(VyaporaDatabase db) {
+    ledgerService = LedgerService(db);
+    billingService = BillingService(db);
+    paymentService = PaymentService(db);
+    inventoryService = InventoryService(db);
+    historyService = TransactionHistoryService(db);
+    dashboardService = DashboardService(db);
+    syncService = SyncService(
+      database: db,
+      apiClient: _apiClient,
+      merchantId: AppConfig.defaultMerchantId,
+    );
+  }
+
+  Future<void> enterDemoMode() async {
+    if (_isDemoMode) return;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _demoDatabase ??=
+          _demoDatabaseOverride ?? createVyaporaDatabase(demoMode: true);
+      await _demoDatabase!.init();
+      await const DemoDataSeeder().seedIfEmpty(_demoDatabase!);
+      _activeDatabase = _demoDatabase!;
+      _bindServices(_activeDatabase);
+      _isDemoMode = true;
+      await refreshAll();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> exitDemoMode() async {
+    if (!_isDemoMode) return;
+    _isLoading = true;
+    notifyListeners();
+    try {
+      _activeDatabase = _realDatabase;
+      _bindServices(_activeDatabase);
+      _isDemoMode = false;
+      await refreshAll();
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
@@ -61,6 +115,9 @@ class WorkspaceController extends ChangeNotifier {
 
   MerchantSettings _settings = MerchantSettings.defaults;
   List<Customer> _customers = [];
+  List<Supplier> _suppliers = [];
+  List<SupplierTransaction> _supplierTransactions = [];
+  List<TeamMember> _teamMembers = [];
   List<Product> _products = [];
   List<LocalTransaction> _localTransactions = [];
   List<TransactionHistoryEntry> _historyEntries = [];
@@ -87,6 +144,10 @@ class WorkspaceController extends ChangeNotifier {
   String? get lastError => _lastError;
   MerchantSettings get settings => _settings;
   List<Customer> get customers => List.unmodifiable(_customers);
+  List<Supplier> get suppliers => List.unmodifiable(_suppliers);
+  List<SupplierTransaction> get supplierTransactions =>
+      List.unmodifiable(_supplierTransactions);
+  List<TeamMember> get teamMembers => List.unmodifiable(_teamMembers);
   List<Product> get products => List.unmodifiable(_products);
   List<LocalTransaction> get localTransactions =>
       List.unmodifiable(_localTransactions);
@@ -208,6 +269,9 @@ class WorkspaceController extends ChangeNotifier {
 
   Future<void> refreshAll() async {
     _customers = await database.customers.getAll();
+    _suppliers = await database.suppliers.getAll();
+    _supplierTransactions = await database.suppliers.getTransactions();
+    _teamMembers = await database.team.getMembers();
     _products = await inventoryService.getProducts();
     _localTransactions = await historyService.getTransactions();
     _historyEntries = await historyService.getAuditTrail();
@@ -282,6 +346,7 @@ class WorkspaceController extends ChangeNotifier {
     required String phone,
     String address = '',
     double openingBalance = 0.0,
+    DateTime? dueDate,
     String notes = '',
   }) async {
     try {
@@ -290,6 +355,7 @@ class WorkspaceController extends ChangeNotifier {
         phone: phone,
         address: address,
         openingBalance: openingBalance,
+        dueDate: dueDate,
         notes: notes,
       );
       _lastError = null;
@@ -306,6 +372,8 @@ class WorkspaceController extends ChangeNotifier {
     required String name,
     required String phone,
     String address = '',
+    DateTime? dueDate,
+    bool clearDueDate = false,
     required String notes,
   }) async {
     try {
@@ -314,6 +382,8 @@ class WorkspaceController extends ChangeNotifier {
           name: name,
           phone: phone,
           address: address,
+          dueDate: dueDate,
+          clearDueDate: clearDueDate,
           notes: notes,
         ),
       );
@@ -324,6 +394,101 @@ class WorkspaceController extends ChangeNotifier {
       notifyListeners();
       rethrow;
     }
+  }
+
+  // --- Suppliers (strictly separate from Customer Khata) ---
+  Future<void> addSupplier({
+    required String name,
+    required String phone,
+    String address = '',
+    double openingPayable = 0.0,
+    String notes = '',
+  }) async {
+    await database.suppliers.add(
+      name: name,
+      phone: phone,
+      address: address,
+      openingPayable: openingPayable,
+      notes: notes,
+    );
+    await refreshAll();
+  }
+
+  Future<void> updateSupplier(Supplier supplier) async {
+    await database.suppliers.update(supplier);
+    await refreshAll();
+  }
+
+  Future<void> recordSupplierPurchase({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  }) async {
+    await database.suppliers.recordPurchase(
+      supplierId: supplierId,
+      amount: amount,
+      paymentMethod: paymentMethod,
+      notes: notes,
+    );
+    await refreshAll();
+  }
+
+  Future<void> recordSupplierPayment({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  }) async {
+    await database.suppliers.recordPayment(
+      supplierId: supplierId,
+      amount: amount,
+      paymentMethod: paymentMethod,
+      notes: notes,
+    );
+    await refreshAll();
+  }
+
+  // --- Multi Device / Team ---
+  Future<void> inviteTeamMember({
+    required String name,
+    required String phone,
+    required String role,
+    required String relationship,
+    required String deviceName,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  }) async {
+    await database.team.inviteMember(
+      name: name,
+      phone: phone,
+      role: role,
+      relationship: relationship,
+      deviceName: deviceName,
+      canManageFinance: canManageFinance,
+      canManageSettings: canManageSettings,
+    );
+    await refreshAll();
+  }
+
+  Future<void> updateTeamPermissions({
+    required String memberId,
+    required String role,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  }) async {
+    await database.team.updatePermissions(
+      memberId: memberId,
+      role: role,
+      canManageFinance: canManageFinance,
+      canManageSettings: canManageSettings,
+    );
+    await refreshAll();
+  }
+
+  Future<void> revokeTeamAccess(String memberId) async {
+    await database.team.revokeAccess(memberId);
+    await refreshAll();
   }
 
   Future<void> deleteCustomer(String id) async {

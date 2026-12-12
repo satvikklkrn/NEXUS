@@ -72,10 +72,13 @@ class _VyaPoraAppState extends State<VyaPoraApp> {
           rootScreen = HomeShell(workspace: widget.workspace);
         }
 
+        final isDark = widget.workspace.settings.isDarkMode;
         return MaterialApp(
           title: AppConfig.appName,
           debugShowCheckedModeBanner: false,
           theme: VyaPoraTheme.light(),
+          darkTheme: VyaPoraTheme.dark(),
+          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
           home: rootScreen,
         );
       },

@@ -188,31 +188,41 @@ ALTER TABLE sync_acknowledgements ENABLE ROW LEVEL SECURITY;
 ALTER TABLE conflict_records ENABLE ROW LEVEL SECURITY;
 
 CREATE POLICY merchant_owner_policy ON merchants
-    USING (owner_user_id = auth.uid());
+    USING (owner_user_id = auth.uid())
+    WITH CHECK (owner_user_id = auth.uid());
 
 CREATE POLICY customers_merchant_isolation ON customers
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY products_merchant_isolation ON products
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY sales_merchant_isolation ON sales
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY payments_merchant_isolation ON payments
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY stock_movements_merchant_isolation ON stock_movements
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY history_merchant_isolation ON transaction_history
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY sync_ops_merchant_isolation ON sync_operations
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY sync_acks_merchant_isolation ON sync_acknowledgements
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
 
 CREATE POLICY conflicts_merchant_isolation ON conflict_records
-    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));

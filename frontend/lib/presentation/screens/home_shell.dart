@@ -1,17 +1,44 @@
 import 'package:flutter/material.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../state/workspace_controller.dart';
 import '../widgets/fintech_widgets.dart';
+import 'account_screen.dart';
 import 'billing_screen.dart';
+import 'collection_screen.dart';
 import 'customers_screen.dart';
 import 'dashboard_screen.dart';
+import 'help_support_screen.dart';
 import 'inventory_screen.dart';
+import 'multi_device_screen.dart';
 import 'payments_screen.dart';
+import 'profile_screen.dart';
 import 'reports_screen.dart';
 import 'settings_screen.dart';
 import 'sync_center_screen.dart';
 import 'transaction_history_screen.dart';
+
+enum MainSection {
+  ledger,
+  collection,
+  account,
+  multiDevice,
+  profile,
+  helpSupport,
+  settings,
+}
+
+enum LedgerSubView {
+  dashboard,
+  customers,
+  billing,
+  inventory,
+  payments,
+  reports,
+  history,
+  syncCenter,
+}
 
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key, required this.workspace});
@@ -23,101 +50,368 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _selectedIndex = 0;
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
-  static const _destinations = [
-    _NavItem(
-      label: 'Dashboard',
-      icon: Icons.dashboard_outlined,
-      selectedIcon: Icons.dashboard_rounded,
-    ),
-    _NavItem(
-      label: 'Billing',
-      icon: Icons.point_of_sale_outlined,
-      selectedIcon: Icons.point_of_sale_rounded,
-    ),
-    _NavItem(
-      label: 'Customers',
-      icon: Icons.people_outline_rounded,
-      selectedIcon: Icons.people_rounded,
-    ),
-    _NavItem(
-      label: 'Inventory',
-      icon: Icons.inventory_2_outlined,
-      selectedIcon: Icons.inventory_2_rounded,
-    ),
-    _NavItem(
-      label: 'Payments',
-      icon: Icons.payments_outlined,
-      selectedIcon: Icons.payments_rounded,
-    ),
-    _NavItem(
-      label: 'Reports',
-      icon: Icons.bar_chart_outlined,
-      selectedIcon: Icons.bar_chart_rounded,
-    ),
-    _NavItem(
-      label: 'History',
-      icon: Icons.receipt_long_outlined,
-      selectedIcon: Icons.receipt_long_rounded,
-    ),
-    _NavItem(
-      label: 'Sync',
-      icon: Icons.cloud_sync_outlined,
-      selectedIcon: Icons.cloud_sync_rounded,
-    ),
-    _NavItem(
-      label: 'Settings',
-      icon: Icons.settings_outlined,
-      selectedIcon: Icons.settings_rounded,
-    ),
-  ];
+  MainSection _section = MainSection.ledger;
+  LedgerSubView _ledgerSub = LedgerSubView.dashboard;
+  bool _sidebarCollapsed = false;
 
-  void _navigateTo(int index) {
-    setState(() => _selectedIndex = index);
+  void _selectLedger(LedgerSubView sub) {
+    setState(() {
+      _section = MainSection.ledger;
+      _ledgerSub = sub;
+    });
   }
 
-  void _openMoreSheet() {
-    showModalBottomSheet<void>(
-      context: context,
-      useSafeArea: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+  void _selectSection(MainSection sec) {
+    setState(() => _section = sec);
+  }
+
+  String _currentTitle(AppStrings strings) {
+    return switch (_section) {
+      MainSection.ledger => switch (_ledgerSub) {
+          LedgerSubView.dashboard => strings.t('dashboard'),
+          LedgerSubView.customers => strings.t('customers'),
+          LedgerSubView.billing => strings.t('billing'),
+          LedgerSubView.inventory => strings.t('inventory'),
+          LedgerSubView.payments => strings.t('payments'),
+          LedgerSubView.reports => strings.t('reports'),
+          LedgerSubView.history => strings.t('history'),
+          LedgerSubView.syncCenter => strings.t('sync_center'),
+        },
+      MainSection.collection => strings.t('collection'),
+      MainSection.account => strings.t('account'),
+      MainSection.multiDevice => strings.t('multi_device'),
+      MainSection.profile => strings.t('profile'),
+      MainSection.helpSupport => strings.t('help_support'),
+      MainSection.settings => strings.t('settings'),
+    };
+  }
+
+  Widget _buildLedgerTopBar(AppStrings strings, int syncBadgeCount) {
+    final items = <(LedgerSubView, IconData, String)>[
+      (LedgerSubView.dashboard, Icons.dashboard_outlined, strings.t('dashboard')),
+      (LedgerSubView.customers, Icons.people_outline_rounded, strings.t('customers')),
+      (LedgerSubView.billing, Icons.point_of_sale_outlined, strings.t('billing')),
+      (LedgerSubView.inventory, Icons.inventory_2_outlined, strings.t('inventory')),
+      (LedgerSubView.payments, Icons.payments_outlined, strings.t('payments')),
+      (LedgerSubView.reports, Icons.bar_chart_outlined, strings.t('reports')),
+      (LedgerSubView.history, Icons.receipt_long_outlined, strings.t('history')),
+      (LedgerSubView.syncCenter, Icons.cloud_sync_outlined, strings.t('sync_center')),
+    ];
+
+    return Container(
+      width: double.infinity,
+      color: Theme.of(context).colorScheme.surface,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: Row(
           children: [
-            const ListTile(
-              title: Text(
-                'More Modules',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
-              ),
-            ),
-            for (final idx in [4, 5, 6, 7, 8])
-              ListTile(
-                leading: Icon(
-                  _selectedIndex == idx
-                      ? _destinations[idx].selectedIcon
-                      : _destinations[idx].icon,
-                  color: _selectedIndex == idx
-                      ? VyaPoraTheme.primaryNavy
-                      : VyaPoraTheme.textMuted,
+            for (var i = 0; i < items.length; i++) ...[
+              if (i > 0) const SizedBox(width: 8),
+              ChoiceChip(
+                avatar: Icon(
+                  items[i].$2,
+                  size: 16,
+                  color: _ledgerSub == items[i].$1
+                      ? Theme.of(context).colorScheme.primary
+                      : null,
                 ),
-                title: Text(
-                  _destinations[idx].label,
-                  style: TextStyle(
-                    fontWeight: _selectedIndex == idx
-                        ? FontWeight.w700
-                        : FontWeight.w500,
-                  ),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(items[i].$3),
+                    if (items[i].$1 == LedgerSubView.syncCenter &&
+                        syncBadgeCount > 0) ...[
+                      const SizedBox(width: 6),
+                      Badge(label: Text('$syncBadgeCount')),
+                    ],
+                  ],
                 ),
-                onTap: () {
-                  Navigator.of(ctx).pop();
-                  _navigateTo(idx);
-                },
+                selected: _ledgerSub == items[i].$1,
+                onSelected: (_) => _selectLedger(items[i].$1),
               ),
+            ],
           ],
         ),
       ),
+    );
+  }
+
+  Widget _buildActiveScreen(bool isDesktop) {
+    final strings = AppStrings(widget.workspace.settings.languageCode);
+    final syncBadgeCount = widget.workspace.outboxPendingCount +
+        widget.workspace.outboxFailedCount +
+        widget.workspace.unresolvedConflictCount;
+
+    switch (_section) {
+      case MainSection.ledger:
+        final content = switch (_ledgerSub) {
+          LedgerSubView.dashboard => DashboardScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+              onNewSale: () => _selectLedger(LedgerSubView.billing),
+              onAddCustomer: () => _selectLedger(LedgerSubView.customers),
+              onCollectPayment: () => _selectLedger(LedgerSubView.payments),
+              onAddProduct: () => _selectLedger(LedgerSubView.inventory),
+              onOpenSync: () => _selectLedger(LedgerSubView.syncCenter),
+              onOpenInventory: () => _selectLedger(LedgerSubView.inventory),
+              onOpenCustomers: () => _selectLedger(LedgerSubView.customers),
+              onOpenHistory: () => _selectLedger(LedgerSubView.history),
+            ),
+          LedgerSubView.customers => CustomersScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+          LedgerSubView.billing => BillingScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+          LedgerSubView.inventory => InventoryScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+          LedgerSubView.payments => PaymentsScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+          LedgerSubView.reports => ReportsScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+          LedgerSubView.history => TransactionHistoryScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+          LedgerSubView.syncCenter => SyncCenterScreen(
+              workspace: widget.workspace,
+              isDesktop: isDesktop,
+            ),
+        };
+        return Column(
+          children: [
+            _buildLedgerTopBar(strings, syncBadgeCount),
+            const Divider(height: 1),
+            Expanded(child: content),
+          ],
+        );
+      case MainSection.collection:
+        return CollectionScreen(
+          workspace: widget.workspace,
+          isDesktop: isDesktop,
+          onOpenLedger: () => _selectLedger(LedgerSubView.customers),
+          onRecordPayment: () => _selectLedger(LedgerSubView.payments),
+          onViewHistory: () => _selectLedger(LedgerSubView.history),
+        );
+      case MainSection.account:
+        return AccountScreen(
+          workspace: widget.workspace,
+          isDesktop: isDesktop,
+        );
+      case MainSection.multiDevice:
+        return MultiDeviceScreen(
+          workspace: widget.workspace,
+          isDesktop: isDesktop,
+        );
+      case MainSection.profile:
+        return ProfileScreen(
+          workspace: widget.workspace,
+          isDesktop: isDesktop,
+        );
+      case MainSection.helpSupport:
+        return HelpSupportScreen(isDesktop: isDesktop);
+      case MainSection.settings:
+        return SettingsScreen(
+          workspace: widget.workspace,
+          isDesktop: isDesktop,
+        );
+    }
+  }
+
+  Widget _buildSidebarContent({
+    required AppStrings strings,
+    required bool collapsed,
+    required bool inDrawer,
+  }) {
+    final syncBadgeCount = widget.workspace.outboxPendingCount +
+        widget.workspace.outboxFailedCount +
+        widget.workspace.unresolvedConflictCount;
+
+    void closeDrawerIfNeeded() {
+      if (inDrawer) Navigator.of(context).pop();
+    }
+
+    Widget sectionTile({
+      required IconData icon,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+      Widget? trailing,
+    }) {
+      if (collapsed) {
+        return Tooltip(
+          message: label,
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(10),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              decoration: BoxDecoration(
+                color: selected
+                    ? VyaPoraTheme.primaryNavy.withValues(alpha: 0.12)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Center(
+                child: Icon(
+                  icon,
+                  color: selected
+                      ? VyaPoraTheme.accentTeal
+                      : Theme.of(context).iconTheme.color,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+
+      return ListTile(
+        dense: true,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        selected: selected,
+        selectedTileColor: VyaPoraTheme.primaryNavy.withValues(alpha: 0.08),
+        leading: Icon(
+          icon,
+          size: 20,
+          color: selected ? VyaPoraTheme.accentTeal : null,
+        ),
+        title: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            fontSize: 13.5,
+          ),
+        ),
+        trailing: trailing,
+        onTap: onTap,
+      );
+    }
+
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: VyaPoraLogo(size: 34, showText: !collapsed),
+              ),
+              if (!inDrawer)
+                IconButton(
+                  tooltip: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () =>
+                      setState(() => _sidebarCollapsed = !_sidebarCollapsed),
+                  icon: Icon(
+                    collapsed ? Icons.chevron_right : Icons.chevron_left,
+                    size: 20,
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            children: [
+              // 1. Ledger
+              sectionTile(
+                icon: Icons.menu_book_rounded,
+                label: strings.t('ledger'),
+                selected: _section == MainSection.ledger,
+                trailing: !collapsed && syncBadgeCount > 0
+                    ? Badge(label: Text('$syncBadgeCount'))
+                    : null,
+                onTap: () {
+                  _selectSection(MainSection.ledger);
+                  closeDrawerIfNeeded();
+                },
+              ),
+
+              // 2. Collection
+              sectionTile(
+                icon: Icons.account_balance_wallet_outlined,
+                label: strings.t('collection'),
+                selected: _section == MainSection.collection,
+                onTap: () {
+                  _selectSection(MainSection.collection);
+                  closeDrawerIfNeeded();
+                },
+              ),
+
+              // 3. Account
+              sectionTile(
+                icon: Icons.account_box_outlined,
+                label: strings.t('account'),
+                selected: _section == MainSection.account,
+                onTap: () {
+                  _selectSection(MainSection.account);
+                  closeDrawerIfNeeded();
+                },
+              ),
+
+              // 4. Multi Device
+              sectionTile(
+                icon: Icons.devices_rounded,
+                label: strings.t('multi_device'),
+                selected: _section == MainSection.multiDevice,
+                onTap: () {
+                  _selectSection(MainSection.multiDevice);
+                  closeDrawerIfNeeded();
+                },
+              ),
+
+              // 5. Profile
+              sectionTile(
+                icon: Icons.badge_outlined,
+                label: strings.t('profile'),
+                selected: _section == MainSection.profile,
+                onTap: () {
+                  _selectSection(MainSection.profile);
+                  closeDrawerIfNeeded();
+                },
+              ),
+
+              // 6. Help & Support
+              sectionTile(
+                icon: Icons.help_outline_rounded,
+                label: strings.t('help_support'),
+                selected: _section == MainSection.helpSupport,
+                onTap: () {
+                  _selectSection(MainSection.helpSupport);
+                  closeDrawerIfNeeded();
+                },
+              ),
+
+              // 7. Settings
+              sectionTile(
+                icon: Icons.settings_outlined,
+                label: strings.t('settings'),
+                selected: _section == MainSection.settings,
+                onTap: () {
+                  _selectSection(MainSection.settings);
+                  closeDrawerIfNeeded();
+                },
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 
@@ -127,10 +421,10 @@ class _HomeShellState extends State<HomeShell> {
       animation: widget.workspace,
       builder: (context, _) {
         final ctrl = widget.workspace.merchantController;
+        final strings = AppStrings(widget.workspace.settings.languageCode);
         final pendingCount = widget.workspace.outboxPendingCount +
             widget.workspace.outboxFailedCount;
         final conflictCount = widget.workspace.unresolvedConflictCount;
-        final syncBadgeCount = pendingCount + conflictCount;
 
         return LayoutBuilder(
           builder: (context, constraints) {
@@ -138,71 +432,75 @@ class _HomeShellState extends State<HomeShell> {
 
             final screenBody = !widget.workspace.initialized && !ctrl.initialized
                 ? const Center(child: CircularProgressIndicator())
-                : IndexedStack(
-                    index: _selectedIndex,
-                    children: [
-                      DashboardScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                        onNewSale: () => _navigateTo(1),
-                        onAddCustomer: () => _navigateTo(2),
-                        onCollectPayment: () => _navigateTo(4),
-                        onAddProduct: () => _navigateTo(3),
-                        onOpenSync: () => _navigateTo(7),
-                        onOpenInventory: () => _navigateTo(3),
-                        onOpenCustomers: () => _navigateTo(2),
-                        onOpenHistory: () => _navigateTo(6),
-                      ),
-                      BillingScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      CustomersScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      InventoryScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      PaymentsScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      ReportsScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      TransactionHistoryScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      SyncCenterScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                      SettingsScreen(
-                        workspace: widget.workspace,
-                        isDesktop: isDesktop,
-                      ),
-                    ],
+                : AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: KeyedSubtree(
+                      key: ValueKey('$_section-$_ledgerSub'),
+                      child: _buildActiveScreen(isDesktop),
+                    ),
                   );
 
-            final mobileNavIndex = _selectedIndex <= 3 ? _selectedIndex : 4;
+            final mobileNavIndex = switch (_section) {
+              MainSection.ledger => 0,
+              MainSection.collection => 1,
+              MainSection.account => 2,
+              MainSection.profile => 3,
+              _ => 4,
+            };
 
             return Scaffold(
+              key: _scaffoldKey,
+              drawer: isDesktop
+                  ? null
+                  : Drawer(
+                      child: SafeArea(
+                        child: _buildSidebarContent(
+                          strings: strings,
+                          collapsed: false,
+                          inDrawer: true,
+                        ),
+                      ),
+                    ),
               appBar: AppBar(
                 toolbarHeight: 64,
+                leading: isDesktop
+                    ? null
+                    : IconButton(
+                        tooltip: 'Open Navigation',
+                        icon: const Icon(Icons.menu_rounded),
+                        onPressed: () =>
+                            _scaffoldKey.currentState?.openDrawer(),
+                      ),
                 title: isDesktop
                     ? Text(
-                        _destinations[_selectedIndex].label,
+                        _currentTitle(strings),
                         style: const TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 20,
                         ),
                       )
-                    : const VyaPoraLogo(size: 34),
+                    : const VyaPoraLogo(size: 32),
                 actions: [
+                  if (widget.workspace.isDemoMode)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: Chip(
+                        label: const Text(
+                          'DEMO',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: VyaPoraTheme.warningAmber,
+                          ),
+                        ),
+                        backgroundColor:
+                            VyaPoraTheme.warningAmber.withValues(alpha: 0.12),
+                        side: BorderSide(
+                          color:
+                              VyaPoraTheme.warningAmber.withValues(alpha: 0.35),
+                        ),
+                      ),
+                    ),
                   if (isDesktop || constraints.maxWidth >= 420)
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
@@ -215,7 +513,7 @@ class _HomeShellState extends State<HomeShell> {
                       ),
                     ),
                   IconButton(
-                    tooltip: 'Sync Now',
+                    tooltip: strings.t('sync_now'),
                     onPressed: widget.workspace.isSyncing
                         ? null
                         : widget.workspace.syncNow,
@@ -231,49 +529,16 @@ class _HomeShellState extends State<HomeShell> {
               body: isDesktop
                   ? Row(
                       children: [
-                        Container(
-                          width: constraints.maxWidth >= 1120 ? 228 : 84,
-                          color: VyaPoraTheme.cardWhite,
-                          child: Column(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 16,
-                                ),
-                                child: VyaPoraLogo(
-                                  size: 36,
-                                  showText: constraints.maxWidth >= 1120,
-                                ),
-                              ),
-                              const Divider(height: 1),
-                              Expanded(
-                                child: NavigationRail(
-                                  selectedIndex: _selectedIndex,
-                                  extended: constraints.maxWidth >= 1120,
-                                  onDestinationSelected: _navigateTo,
-                                  destinations: List.generate(
-                                    _destinations.length,
-                                    (idx) {
-                                      final item = _destinations[idx];
-                                      final isSyncTab = idx == 7;
-                                      return NavigationRailDestination(
-                                        icon: isSyncTab
-                                            ? Badge(
-                                                isLabelVisible:
-                                                    syncBadgeCount > 0,
-                                                label: Text('$syncBadgeCount'),
-                                                child: Icon(item.icon),
-                                              )
-                                            : Icon(item.icon),
-                                        selectedIcon: Icon(item.selectedIcon),
-                                        label: Text(item.label),
-                                      );
-                                    },
-                                  ),
-                                ),
-                              ),
-                            ],
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          width: _sidebarCollapsed ? 76 : 244,
+                          child: Material(
+                            color: Theme.of(context).cardTheme.color,
+                            child: _buildSidebarContent(
+                              strings: strings,
+                              collapsed: _sidebarCollapsed,
+                              inDrawer: false,
+                            ),
                           ),
                         ),
                         const VerticalDivider(width: 1),
@@ -286,40 +551,49 @@ class _HomeShellState extends State<HomeShell> {
                   : NavigationBar(
                       selectedIndex: mobileNavIndex,
                       onDestinationSelected: (idx) {
-                        if (idx == 4) {
-                          _openMoreSheet();
-                        } else {
-                          _navigateTo(idx);
+                        switch (idx) {
+                          case 0:
+                            _selectSection(MainSection.ledger);
+                            break;
+                          case 1:
+                            _selectSection(MainSection.collection);
+                            break;
+                          case 2:
+                            _selectSection(MainSection.account);
+                            break;
+                          case 3:
+                            _selectSection(MainSection.profile);
+                            break;
+                          case 4:
+                            _scaffoldKey.currentState?.openDrawer();
+                            break;
                         }
                       },
                       destinations: [
-                        const NavigationDestination(
-                          icon: Icon(Icons.dashboard_outlined),
-                          selectedIcon: Icon(Icons.dashboard_rounded),
-                          label: 'Dashboard',
-                        ),
-                        const NavigationDestination(
-                          icon: Icon(Icons.point_of_sale_outlined),
-                          selectedIcon: Icon(Icons.point_of_sale_rounded),
-                          label: 'Billing',
-                        ),
-                        const NavigationDestination(
-                          icon: Icon(Icons.people_outline_rounded),
-                          selectedIcon: Icon(Icons.people_rounded),
-                          label: 'Customers',
-                        ),
-                        const NavigationDestination(
-                          icon: Icon(Icons.inventory_2_outlined),
-                          selectedIcon: Icon(Icons.inventory_2_rounded),
-                          label: 'Inventory',
+                        NavigationDestination(
+                          icon: const Icon(Icons.menu_book_outlined),
+                          selectedIcon: const Icon(Icons.menu_book_rounded),
+                          label: strings.t('ledger'),
                         ),
                         NavigationDestination(
-                          icon: Badge(
-                            isLabelVisible: syncBadgeCount > 0,
-                            label: Text('$syncBadgeCount'),
-                            child: const Icon(Icons.grid_view_rounded),
-                          ),
-                          label: 'More',
+                          icon: const Icon(Icons.account_balance_wallet_outlined),
+                          selectedIcon:
+                              const Icon(Icons.account_balance_wallet_rounded),
+                          label: strings.t('collection'),
+                        ),
+                        NavigationDestination(
+                          icon: const Icon(Icons.account_box_outlined),
+                          selectedIcon: const Icon(Icons.account_box_rounded),
+                          label: strings.t('account'),
+                        ),
+                        NavigationDestination(
+                          icon: const Icon(Icons.badge_outlined),
+                          selectedIcon: const Icon(Icons.badge_rounded),
+                          label: strings.t('profile'),
+                        ),
+                        const NavigationDestination(
+                          icon: Icon(Icons.menu_rounded),
+                          label: 'Menu',
                         ),
                       ],
                     ),
@@ -329,16 +603,4 @@ class _HomeShellState extends State<HomeShell> {
       },
     );
   }
-}
-
-class _NavItem {
-  const _NavItem({
-    required this.label,
-    required this.icon,
-    required this.selectedIcon,
-  });
-
-  final String label;
-  final IconData icon;
-  final IconData selectedIcon;
 }

@@ -126,7 +126,7 @@ Future<WorkspaceController> _buildWorkspace() async {
 }
 
 void main() {
-  testWidgets('Desktop Web layout renders and navigates without overflow', (tester) async {
+  testWidgets('Desktop Web 7-section sidebar renders and navigates without My Plan', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -154,22 +154,50 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.text('Billing'), findsOneWidget);
-    await tester.tap(find.text('Billing'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Select Products & Quantities'), findsOneWidget);
+    // Confirm exact 7 sections and no My Plan
+    expect(find.text('My Plan'), findsNothing);
+    expect(find.text('Ledger'), findsOneWidget);
+    expect(find.text('Collection'), findsOneWidget);
+    expect(find.text('Account'), findsOneWidget);
+    expect(find.text('Multi Device'), findsOneWidget);
+    expect(find.text('Profile'), findsOneWidget);
+    expect(find.text('Help & Support'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
 
-    await tester.tap(find.text('Customers'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Customer Khata & Profiles'), findsOneWidget);
+    // Confirm Ledger sub-options are at the top of the Ledger main page
+    expect(find.widgetWithText(ChoiceChip, 'Dashboard'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Customer Ledger'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Billing'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Inventory'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Payments'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Reports'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'History'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Sync Center'), findsOneWidget);
 
-    await tester.tap(find.text('Inventory'));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Billing'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Inventory Management'), findsOneWidget);
+    expect(find.text('Billing'), findsWidgets);
+
+    await tester.tap(find.text('Account'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.widgetWithText(ChoiceChip, 'Customer Khata'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Supplier Khata'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Download Backup'), findsOneWidget);
+
+    await tester.tap(find.text('Collection'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Payment Collection'), findsOneWidget);
+
+    await tester.tap(find.text('Multi Device'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Multi-Device & Team Access'), findsOneWidget);
+
+    await tester.tap(find.text('Help & Support'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Help & Support Centre'), findsOneWidget);
   });
 
-  testWidgets('Mobile Android layout renders bottom nav without overflow', (tester) async {
+  testWidgets('Mobile Android layout renders bottom nav and drawer without overflow', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -185,10 +213,14 @@ void main() {
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Dashboard'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Billing'), findsOneWidget);
 
-    await tester.tap(find.text('More'));
+    await tester.tap(find.text('Menu'));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('More Modules'), findsOneWidget);
-    expect(find.text('Reports'), findsOneWidget);
+    expect(find.text('Help & Support'), findsOneWidget);
+    expect(find.text('My Plan'), findsNothing);
+    // Sidebar drawer no longer has nested Ledger sub-items
+    expect(find.widgetWithText(ListTile, 'Customer Khata'), findsNothing);
   });
 }

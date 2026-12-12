@@ -20,6 +20,9 @@
 ## Phase 5 — Offline Sync Engine & Conflict Resolution (Completed)
 - Persistent atomic `sync_outbox` in SQLite (v4) and IndexedDB (v3), `SyncService` with server health verification & exponential backoff, FastAPI `/api/v1/sync/*` endpoints with idempotent `operation_id` enforcement, Supabase PostgreSQL schema with RLS, and end-to-end tests (Scenarios A–G).
 
-## Phase 6 — Authentication, Production Hardening & Deployment (Next)
-- Supabase Auth JWT verification, production deployment configuration, and final HackIgnite 1.0 PS05 demo polish.
+## Phase 6 — Reports, Analytics & Payment Reminders (Completed)
+- `ReportsService` (Daily/Monthly reports, 7 date presets, Customer Outstanding, Inventory cost valuation), `ReminderService` (EN/HI/KN editable drafts), `ReportExportService` (CSV & PDF), and responsive `fl_chart` analytics.
+
+## Phase 7 — Final Testing, Security, Performance & Hackathon Readiness (Completed)
+- Security audit & hardening (`X-Merchant-Id` enforcement, RLS `WITH CHECK` policies, secret scan), SQLite v5 performance indexes, Transaction History pagination, isolated Hackathon Demo Mode (`DEMO_GUIDE.md`), and full E2E readiness tests.
 

@@ -23,13 +23,11 @@ Domain (Models & Repository Interfaces: VyaporaDatabase)
 4. **`transaction_history`**: `id`, `related_transaction_id`, `action_type`, `previous_value`, `new_value`, `timestamp` (preserved even if customers or products are edited/deleted)
 5. **`app_settings`**: `key`, `value_json`
 
-## 5. Phase 05 Offline Sync & Conflict Resolution
+## 6. Phase 06 Reporting, Reminders & Export
 
-- **Outbox Pattern**: Business writes and `sync_outbox` entries execute inside a single SQLite/IndexedDB transaction so no sale or payment is ever unqueued.
-- **Deterministic Ordering**: Operations are ordered by `local_sequence` (customers/products created before dependent sales/payments); server records authoritative `server_ack_at`.
-- **Idempotency**: Every client operation carries a UUIDv4 `operation_id`. The backend checks `sync_acknowledgements` (`UNIQUE (merchant_id, operation_id)`) and returns `status: "duplicate"` without re-applying.
-- **Conflict Strategy**:
-  - **Sales & Payments**: Immutable; corrections use `reversal` entries.
-  - **Stock Movements**: Applied exactly once by `operation_id`; negative-resulting stock is rejected.
-  - **Customer & Product Edits**: Optimistic concurrency (`base_version != server_version`) creates a `conflict_records` entry preserving both payloads for explicit user resolution (`keep_server` | `keep_client`).
+- **Offline-First Reporting (`ReportsService`)**: Reads directly from local `VyaporaDatabase` stores (`local_transactions`, `customers`, `inventory`, `sync_outbox`), ensuring pending operations are counted once and flagged via `pendingSyncCount`.
+- **Cash vs Credit Separation**: Unpaid credit portions are never counted in `paymentsReceived` or `totalPaymentsCollected`.
+- **Cost-Only Inventory Valuation**: Sums `purchasePrice * stockQty` only for products with cost data; returns `null` when unavailable.
+- **Reminders (`ReminderService`)**: Pure template generator for English, Hindi, and Kannada drafts; editing/copying/sharing never mutates ledger state.
+- **Export (`ReportExportService`)**: Generates RFC-4180 CSV and A4 PDF (`package:pdf`) in memory and shares via `share_plus` (`XFile.fromData`) across Android and Web.
 

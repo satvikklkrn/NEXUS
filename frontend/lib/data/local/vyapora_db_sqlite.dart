@@ -12,6 +12,7 @@ import '../../domain/repositories/merchant_repositories.dart';
 class SqliteVyaporaDatabase implements VyaporaDatabase {
   SqliteVyaporaDatabase({
     this.dbPath,
+    this.dbFileName = 'vyapora_phase3.db',
     this.deviceId = 'android-device',
     this.accountId = '11111111-1111-1111-1111-111111111111',
     DatabaseFactory? databaseFactory,
@@ -20,6 +21,7 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
         _uuid = uuid ?? const Uuid();
 
   final String? dbPath;
+  final String dbFileName;
   final String deviceId;
   final String accountId;
   final DatabaseFactory? _customFactory;
@@ -35,6 +37,8 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
   late final _settings = _SqliteSettingsRepo(this);
   late final _outbox = _SqliteOutboxRepo(this);
   late final _conflicts = _SqliteConflictRepo(this);
+  late final _suppliers = _SqliteSupplierRepo(this);
+  late final _team = _SqliteTeamRepo(this);
 
   @override
   CustomerRepository get customers => _customers;
@@ -52,6 +56,10 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
   OutboxRepository get outbox => _outbox;
   @override
   ConflictRepository get conflicts => _conflicts;
+  @override
+  SupplierRepository get suppliers => _suppliers;
+  @override
+  TeamRepository get team => _team;
 
   Future<Database> get database async {
     if (_db != null && _db!.isOpen) return _db!;
@@ -64,12 +72,12 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
     if (_db != null && _db!.isOpen) return;
 
     final factory = _customFactory ?? databaseFactory;
-    final resolvedPath = dbPath ?? p.join(await getDatabasesPath(), 'vyapora_phase3.db');
+    final resolvedPath = dbPath ?? p.join(await getDatabasesPath(), dbFileName);
 
     _db = await factory.openDatabase(
       resolvedPath,
       options: OpenDatabaseOptions(
-        version: 4,
+        version: 6,
         onCreate: (db, version) async {
           await _createPhase3Tables(db);
         },
@@ -97,6 +105,15 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
             );
             await _createPhase5Tables(db);
           }
+          if (oldVersion < 5) {
+            await _createPerformanceIndexes(db);
+          }
+          if (oldVersion < 6) {
+            await db.execute(
+              'ALTER TABLE customers ADD COLUMN due_date TEXT NULL',
+            );
+            await _createSidebarUpdateTables(db);
+          }
         },
       ),
     );
@@ -114,6 +131,7 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
         outstanding_balance REAL NOT NULL DEFAULT 0,
         notes TEXT NOT NULL DEFAULT '',
         version INTEGER NOT NULL DEFAULT 1,
+        due_date TEXT NULL,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL,
         last_activity_at TEXT NOT NULL
@@ -170,6 +188,80 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
       )
     ''');
     await _createPhase5Tables(db);
+    await _createSidebarUpdateTables(db);
+    await _createPerformanceIndexes(db);
+  }
+
+  Future<void> _createSidebarUpdateTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS suppliers (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        address TEXT NOT NULL DEFAULT '',
+        total_purchases REAL NOT NULL DEFAULT 0,
+        total_paid REAL NOT NULL DEFAULT 0,
+        payable_balance REAL NOT NULL DEFAULT 0,
+        notes TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS supplier_transactions (
+        id TEXT PRIMARY KEY,
+        supplier_id TEXT NOT NULL,
+        supplier_name TEXT NOT NULL,
+        tx_type TEXT NOT NULL,
+        amount REAL NOT NULL,
+        payment_method TEXT NOT NULL,
+        notes TEXT NOT NULL DEFAULT '',
+        timestamp TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS team_members (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        role TEXT NOT NULL,
+        relationship TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'active',
+        device_name TEXT NOT NULL,
+        can_manage_finance INTEGER NOT NULL DEFAULT 0,
+        can_manage_settings INTEGER NOT NULL DEFAULT 0,
+        last_sync_at TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createPerformanceIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_customers_phone ON customers (phone)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_customers_updated ON customers (updated_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_inventory_sku ON inventory (sku)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_tx_ts ON local_transactions (timestamp DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_tx_customer ON local_transactions (customer_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_local_tx_sub ON local_transactions (submission_id)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_history_rel ON transaction_history (related_transaction_id, timestamp DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_outbox_status_seq ON sync_outbox (status, local_sequence)',
+    );
   }
 
   Future<void> _createPhase5Tables(Database db) async {
@@ -286,6 +378,7 @@ class _SqliteCustomerRepo implements CustomerRepository {
     required String phone,
     String address = '',
     double openingBalance = 0.0,
+    DateTime? dueDate,
     String notes = '',
   }) async {
     final cleanName = name.trim();
@@ -320,6 +413,7 @@ class _SqliteCustomerRepo implements CustomerRepository {
       outstandingBalance: openingBalance,
       totalCreditGiven: openingBalance,
       totalPaid: 0.0,
+      dueDate: dueDate,
       createdAt: now,
       updatedAt: now,
       lastActivityAt: now,
@@ -1509,6 +1603,309 @@ class _SqliteConflictRepo implements ConflictRepository {
       where: 'id = ?',
       whereArgs: [conflictId],
     );
+  }
+}
+
+class _SqliteSupplierRepo implements SupplierRepository {
+  _SqliteSupplierRepo(this.owner);
+  final SqliteVyaporaDatabase owner;
+
+  @override
+  Future<List<Supplier>> getAll({String query = ''}) async {
+    final db = await owner.database;
+    final q = query.trim().toLowerCase();
+    final rows = q.isEmpty
+        ? await db.query('suppliers', orderBy: 'updated_at DESC')
+        : await db.query(
+            'suppliers',
+            where: 'LOWER(name) LIKE ? OR LOWER(phone) LIKE ?',
+            whereArgs: ['%$q%', '%$q%'],
+            orderBy: 'updated_at DESC',
+          );
+    return rows.map(Supplier.fromMap).toList();
+  }
+
+  @override
+  Future<Supplier?> getById(String id) async {
+    final db = await owner.database;
+    final rows = await db.query('suppliers', where: 'id = ?', whereArgs: [id], limit: 1);
+    if (rows.isEmpty) return null;
+    return Supplier.fromMap(rows.first);
+  }
+
+  @override
+  Future<Supplier> add({
+    required String name,
+    required String phone,
+    String address = '',
+    double openingPayable = 0.0,
+    String notes = '',
+  }) async {
+    if (name.trim().isEmpty) throw ArgumentError('Supplier name is required.');
+    if (phone.trim().length < 7) throw ArgumentError('Enter a valid phone number.');
+    if (openingPayable < 0) throw ArgumentError('Opening payable cannot be negative.');
+
+    final now = DateTime.now().toUtc();
+    final supplier = Supplier(
+      id: owner._uuid.v4(),
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      totalPurchases: openingPayable,
+      totalPaid: 0.0,
+      payableBalance: openingPayable,
+      notes: notes.trim(),
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    final db = await owner.database;
+    await db.transaction((txn) async {
+      await txn.insert('suppliers', supplier.toMap());
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': supplier.id,
+        'action_type': 'supplier_created',
+        'previous_value': '',
+        'new_value': supplier.name,
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': supplier.id,
+        'description': 'Supplier added: ${supplier.name}',
+      });
+    });
+    return supplier;
+  }
+
+  @override
+  Future<Supplier> update(Supplier supplier) async {
+    final existing = await getById(supplier.id);
+    if (existing == null) throw StateError('Supplier not found.');
+    final now = DateTime.now().toUtc();
+    final updated = supplier.copyWith(
+      version: existing.version + 1,
+      updatedAt: now,
+    );
+    final db = await owner.database;
+    await db.update('suppliers', updated.toMap(), where: 'id = ?', whereArgs: [updated.id]);
+    return updated;
+  }
+
+  @override
+  Future<SupplierTransaction> recordPurchase({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  }) async {
+    if (!MoneyMath.isPositive(amount)) throw ArgumentError('Purchase amount must be > 0.');
+    final rounded = MoneyMath.round2(amount);
+    final now = DateTime.now().toUtc();
+    final db = await owner.database;
+    late final SupplierTransaction stx;
+
+    await db.transaction((txn) async {
+      final rows = await txn.query('suppliers', where: 'id = ?', whereArgs: [supplierId], limit: 1);
+      if (rows.isEmpty) throw StateError('Supplier not found.');
+      final s = Supplier.fromMap(rows.first);
+      final paidNow = paymentMethod == 'credit' ? 0.0 : rounded;
+      final payableAdd = MoneyMath.subtract(rounded, paidNow);
+      final updated = s.copyWith(
+        totalPurchases: MoneyMath.add(s.totalPurchases, rounded),
+        totalPaid: MoneyMath.add(s.totalPaid, paidNow),
+        payableBalance: MoneyMath.add(s.payableBalance, payableAdd),
+        updatedAt: now,
+      );
+      await txn.update('suppliers', updated.toMap(), where: 'id = ?', whereArgs: [s.id]);
+      stx = SupplierTransaction(
+        id: owner._uuid.v4(),
+        supplierId: s.id,
+        supplierName: s.name,
+        txType: 'purchase',
+        amount: rounded,
+        paymentMethod: paymentMethod,
+        notes: notes.trim(),
+        timestamp: now,
+      );
+      await txn.insert('supplier_transactions', stx.toMap());
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': stx.id,
+        'action_type': 'supplier_purchase',
+        'previous_value': '${s.payableBalance}',
+        'new_value': '${updated.payableBalance}',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': s.id,
+        'description': 'Supplier purchase ₹${rounded.toStringAsFixed(2)} from ${s.name}',
+      });
+    });
+    return stx;
+  }
+
+  @override
+  Future<SupplierTransaction> recordPayment({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  }) async {
+    if (!MoneyMath.isPositive(amount)) throw ArgumentError('Payment amount must be > 0.');
+    final rounded = MoneyMath.round2(amount);
+    final now = DateTime.now().toUtc();
+    final db = await owner.database;
+    late final SupplierTransaction stx;
+
+    await db.transaction((txn) async {
+      final rows = await txn.query('suppliers', where: 'id = ?', whereArgs: [supplierId], limit: 1);
+      if (rows.isEmpty) throw StateError('Supplier not found.');
+      final s = Supplier.fromMap(rows.first);
+      if (MoneyMath.isGreater(rounded, s.payableBalance)) {
+        throw ArgumentError('Payment exceeds supplier payable balance ₹${s.payableBalance.toStringAsFixed(2)}.');
+      }
+      final updated = s.copyWith(
+        totalPaid: MoneyMath.add(s.totalPaid, rounded),
+        payableBalance: MoneyMath.clampZero(MoneyMath.subtract(s.payableBalance, rounded)),
+        updatedAt: now,
+      );
+      await txn.update('suppliers', updated.toMap(), where: 'id = ?', whereArgs: [s.id]);
+      stx = SupplierTransaction(
+        id: owner._uuid.v4(),
+        supplierId: s.id,
+        supplierName: s.name,
+        txType: 'payment',
+        amount: rounded,
+        paymentMethod: paymentMethod,
+        notes: notes.trim(),
+        timestamp: now,
+      );
+      await txn.insert('supplier_transactions', stx.toMap());
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': stx.id,
+        'action_type': 'supplier_payment',
+        'previous_value': '${s.payableBalance}',
+        'new_value': '${updated.payableBalance}',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': s.id,
+        'description': 'Paid ₹${rounded.toStringAsFixed(2)} to supplier ${s.name}',
+      });
+    });
+    return stx;
+  }
+
+  @override
+  Future<List<SupplierTransaction>> getTransactions({String? supplierId}) async {
+    final db = await owner.database;
+    final rows = supplierId == null
+        ? await db.query('supplier_transactions', orderBy: 'timestamp DESC')
+        : await db.query(
+            'supplier_transactions',
+            where: 'supplier_id = ?',
+            whereArgs: [supplierId],
+            orderBy: 'timestamp DESC',
+          );
+    return rows.map(SupplierTransaction.fromMap).toList();
+  }
+}
+
+class _SqliteTeamRepo implements TeamRepository {
+  _SqliteTeamRepo(this.owner);
+  final SqliteVyaporaDatabase owner;
+
+  @override
+  Future<List<TeamMember>> getMembers() async {
+    final db = await owner.database;
+    final rows = await db.query('team_members', orderBy: 'created_at ASC');
+    return rows.map(TeamMember.fromMap).toList();
+  }
+
+  @override
+  Future<TeamMember> inviteMember({
+    required String name,
+    required String phone,
+    required String role,
+    required String relationship,
+    required String deviceName,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  }) async {
+    if (name.trim().isEmpty) throw ArgumentError('Member name is required.');
+    if (phone.trim().length < 7) throw ArgumentError('Valid phone number required.');
+    final now = DateTime.now().toUtc();
+    final member = TeamMember(
+      id: owner._uuid.v4(),
+      name: name.trim(),
+      phone: phone.trim(),
+      role: role,
+      relationship: relationship,
+      status: 'active',
+      deviceName: deviceName.trim().isEmpty ? 'Authorized Device' : deviceName.trim(),
+      canManageFinance: canManageFinance,
+      canManageSettings: canManageSettings,
+      lastSyncAt: now,
+      createdAt: now,
+    );
+    final db = await owner.database;
+    await db.transaction((txn) async {
+      await txn.insert('team_members', member.toMap());
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': member.id,
+        'action_type': 'team_member_invited',
+        'previous_value': '',
+        'new_value': '${member.name} (${member.role})',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': member.id,
+        'description': 'Invited ${member.name} as ${member.role} on ${member.deviceName}',
+      });
+    });
+    return member;
+  }
+
+  @override
+  Future<TeamMember> updatePermissions({
+    required String memberId,
+    required String role,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  }) async {
+    final db = await owner.database;
+    final rows = await db.query('team_members', where: 'id = ?', whereArgs: [memberId], limit: 1);
+    if (rows.isEmpty) throw StateError('Team member not found.');
+    final existing = TeamMember.fromMap(rows.first);
+    final updated = existing.copyWith(
+      role: role,
+      canManageFinance: canManageFinance,
+      canManageSettings: canManageSettings,
+    );
+    await db.update('team_members', updated.toMap(), where: 'id = ?', whereArgs: [memberId]);
+    return updated;
+  }
+
+  @override
+  Future<void> revokeAccess(String memberId) async {
+    final db = await owner.database;
+    final rows = await db.query('team_members', where: 'id = ?', whereArgs: [memberId], limit: 1);
+    if (rows.isEmpty) return;
+    final existing = TeamMember.fromMap(rows.first);
+    final now = DateTime.now().toUtc();
+    await db.transaction((txn) async {
+      await txn.update(
+        'team_members',
+        {'status': 'revoked'},
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': memberId,
+        'action_type': 'team_access_revoked',
+        'previous_value': 'active',
+        'new_value': 'revoked',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': memberId,
+        'description': 'Revoked access for ${existing.name} (${existing.deviceName})',
+      });
+    });
   }
 }
 

@@ -55,9 +55,12 @@ def verify_api_key(
     x_api_key: str | None,
     x_merchant_id: str | None = None,
     target_merchant_id: str | None = None,
+    require_merchant_header: bool = False,
 ) -> None:
     if settings.api_key and x_api_key != settings.api_key:
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
+    if require_merchant_header and not x_merchant_id:
+        raise HTTPException(status_code=403, detail="Missing X-Merchant-Id header")
     if x_merchant_id and target_merchant_id and x_merchant_id != target_merchant_id:
         raise HTTPException(status_code=403, detail="Account ownership mismatch")
 
@@ -122,7 +125,7 @@ def upload_operations(
     x_api_key: str | None = Header(default=None),
     x_merchant_id: str | None = Header(default=None),
 ) -> OperationBatchResponse:
-    verify_api_key(x_api_key, x_merchant_id, payload.merchant_id)
+    verify_api_key(x_api_key, x_merchant_id, payload.merchant_id, require_merchant_header=True)
     return get_ops_store().process_operations(payload)
 
 
@@ -134,7 +137,7 @@ def download_changes(
     x_api_key: str | None = Header(default=None),
     x_merchant_id: str | None = Header(default=None),
 ) -> RemoteChangesResponse:
-    verify_api_key(x_api_key, x_merchant_id, merchant_id)
+    verify_api_key(x_api_key, x_merchant_id, merchant_id, require_merchant_header=True)
     return get_ops_store().get_changes(merchant_id=merchant_id, cursor=cursor, limit=limit)
 
 
@@ -144,7 +147,7 @@ def sync_status(
     x_api_key: str | None = Header(default=None),
     x_merchant_id: str | None = Header(default=None),
 ) -> SyncStatusResponse:
-    verify_api_key(x_api_key, x_merchant_id, merchant_id)
+    verify_api_key(x_api_key, x_merchant_id, merchant_id, require_merchant_header=True)
     return get_ops_store().get_status(merchant_id)
 
 
@@ -154,7 +157,7 @@ def list_conflicts(
     x_api_key: str | None = Header(default=None),
     x_merchant_id: str | None = Header(default=None),
 ) -> list[EntityConflictRecordSchema]:
-    verify_api_key(x_api_key, x_merchant_id, merchant_id)
+    verify_api_key(x_api_key, x_merchant_id, merchant_id, require_merchant_header=True)
     return get_ops_store().get_conflicts(merchant_id)
 
 
@@ -164,7 +167,7 @@ def resolve_entity_conflict(
     x_api_key: str | None = Header(default=None),
     x_merchant_id: str | None = Header(default=None),
 ) -> EntityConflictRecordSchema:
-    verify_api_key(x_api_key, x_merchant_id, payload.merchant_id)
+    verify_api_key(x_api_key, x_merchant_id, payload.merchant_id, require_merchant_header=True)
     resolved = get_ops_store().resolve_conflict(payload)
     if resolved is None:
         raise HTTPException(status_code=404, detail="Conflict record not found")
@@ -178,5 +181,5 @@ def sync_history(
     x_api_key: str | None = Header(default=None),
     x_merchant_id: str | None = Header(default=None),
 ) -> list[SyncHistoryEntrySchema]:
-    verify_api_key(x_api_key, x_merchant_id, merchant_id)
+    verify_api_key(x_api_key, x_merchant_id, merchant_id, require_merchant_header=True)
     return get_ops_store().get_history(merchant_id=merchant_id, limit=limit)

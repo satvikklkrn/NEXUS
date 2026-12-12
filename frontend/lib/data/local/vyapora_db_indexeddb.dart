@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 
 import 'package:idb_shim/idb_browser.dart';
 import 'package:uuid/uuid.dart';
@@ -18,7 +18,7 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
   })  : _customFactory = idbFactory,
         _uuid = uuid ?? const Uuid();
 
-  static const _dbVersion = 3;
+  static const _dbVersion = 4;
   static const _customersStore = 'customers';
   static const _inventoryStore = 'inventory';
   static const _txStore = 'local_transactions';
@@ -26,6 +26,9 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
   static const _settingsStore = 'app_settings';
   static const _outboxStore = 'sync_outbox';
   static const _conflictsStore = 'entity_conflicts';
+  static const _suppliersStore = 'suppliers';
+  static const _supplierTxStore = 'supplier_transactions';
+  static const _teamStore = 'team_members';
 
   final String dbName;
   final String deviceId;
@@ -43,6 +46,8 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
   late final _settings = _IdbSettingsRepo(this);
   late final _outbox = _IdbOutboxRepo(this);
   late final _conflicts = _IdbConflictRepo(this);
+  late final _suppliers = _IdbSupplierRepo(this);
+  late final _team = _IdbTeamRepo(this);
 
   @override
   CustomerRepository get customers => _customers;
@@ -60,6 +65,10 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
   OutboxRepository get outbox => _outbox;
   @override
   ConflictRepository get conflicts => _conflicts;
+  @override
+  SupplierRepository get suppliers => _suppliers;
+  @override
+  TeamRepository get team => _team;
 
   Future<Database> get database async {
     if (_db != null) return _db!;
@@ -99,6 +108,15 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
         }
         if (!db.objectStoreNames.contains(_conflictsStore)) {
           db.createObjectStore(_conflictsStore, keyPath: 'id');
+        }
+        if (!db.objectStoreNames.contains(_suppliersStore)) {
+          db.createObjectStore(_suppliersStore, keyPath: 'id');
+        }
+        if (!db.objectStoreNames.contains(_supplierTxStore)) {
+          db.createObjectStore(_supplierTxStore, keyPath: 'id');
+        }
+        if (!db.objectStoreNames.contains(_teamStore)) {
+          db.createObjectStore(_teamStore, keyPath: 'id');
         }
       },
     );
@@ -189,6 +207,7 @@ class _IdbCustomerRepo implements CustomerRepository {
     required String phone,
     String address = '',
     double openingBalance = 0.0,
+    DateTime? dueDate,
     String notes = '',
   }) async {
     final cleanName = name.trim();
@@ -217,6 +236,7 @@ class _IdbCustomerRepo implements CustomerRepository {
       outstandingBalance: openingBalance,
       totalCreditGiven: openingBalance,
       totalPaid: 0.0,
+      dueDate: dueDate,
       createdAt: now,
       updatedAt: now,
       lastActivityAt: now,
@@ -880,7 +900,7 @@ class _IdbTransactionRepo implements TransactionRepository {
       'timestamp': now.toIso8601String(),
       'related_entity_id': currentCust.id,
       'description':
-          '${txType.label} ₹${total.toStringAsFixed(2)} for ${currentCust.name}',
+          '${txType.label} â‚¹${total.toStringAsFixed(2)} for ${currentCust.name}',
     });
     await owner._enqueueOutboxInTxn(
       txn,
@@ -1136,7 +1156,7 @@ class _IdbPaymentRepo implements PaymentRepository {
     if (MoneyMath.isGreater(roundedAmount, currentCust.outstandingBalance)) {
       txn.abort();
       throw ArgumentError(
-        'Payment ₹${roundedAmount.toStringAsFixed(2)} exceeds outstanding balance ₹${currentCust.outstandingBalance.toStringAsFixed(2)}.',
+        'Payment â‚¹${roundedAmount.toStringAsFixed(2)} exceeds outstanding balance â‚¹${currentCust.outstandingBalance.toStringAsFixed(2)}.',
       );
     }
 
@@ -1166,7 +1186,7 @@ class _IdbPaymentRepo implements PaymentRepository {
       'timestamp': now.toIso8601String(),
       'related_entity_id': currentCust.id,
       'description':
-          'Payment ₹${roundedAmount.toStringAsFixed(2)} (${paymentMethod.toUpperCase()}) from ${currentCust.name}',
+          'Payment â‚¹${roundedAmount.toStringAsFixed(2)} (${paymentMethod.toUpperCase()}) from ${currentCust.name}',
     });
     await owner._enqueueOutboxInTxn(
       txn,
@@ -1427,6 +1447,342 @@ class _IdbConflictRepo implements ConflictRepository {
         'resolution_status': 'resolved',
         'resolution_details': details,
         'resolved_at': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
+    await txn.completed;
+  }
+}
+
+class _IdbSupplierRepo implements SupplierRepository {
+  _IdbSupplierRepo(this.owner);
+  final IndexedDbVyaporaDatabase owner;
+
+  @override
+  Future<List<Supplier>> getAll({String query = ''}) async {
+    final db = await owner.database;
+    final txn = db.transaction(IndexedDbVyaporaDatabase._suppliersStore, idbModeReadOnly);
+    final raw = await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).getAll();
+    await txn.completed;
+    final q = query.trim().toLowerCase();
+    return raw
+        .map((e) => Supplier.fromMap(Map<String, dynamic>.from(e as Map)))
+        .where((s) => q.isEmpty || s.name.toLowerCase().contains(q) || s.phone.toLowerCase().contains(q))
+        .toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+  }
+
+  @override
+  Future<Supplier?> getById(String id) async {
+    final db = await owner.database;
+    final txn = db.transaction(IndexedDbVyaporaDatabase._suppliersStore, idbModeReadOnly);
+    final raw = await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).getObject(id);
+    await txn.completed;
+    if (raw == null) return null;
+    return Supplier.fromMap(Map<String, dynamic>.from(raw as Map));
+  }
+
+  @override
+  Future<Supplier> add({
+    required String name,
+    required String phone,
+    String address = '',
+    double openingPayable = 0.0,
+    String notes = '',
+  }) async {
+    if (name.trim().isEmpty) throw ArgumentError('Supplier name is required.');
+    if (phone.trim().length < 7) throw ArgumentError('Enter a valid phone number.');
+    if (openingPayable < 0) throw ArgumentError('Opening payable cannot be negative.');
+
+    final now = DateTime.now().toUtc();
+    final supplier = Supplier(
+      id: owner._uuid.v4(),
+      name: name.trim(),
+      phone: phone.trim(),
+      address: address.trim(),
+      totalPurchases: openingPayable,
+      totalPaid: 0.0,
+      payableBalance: openingPayable,
+      notes: notes.trim(),
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    final db = await owner.database;
+    final txn = db.transaction(
+      [IndexedDbVyaporaDatabase._suppliersStore, IndexedDbVyaporaDatabase._historyStore],
+      idbModeReadWrite,
+    );
+    await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).put(supplier.toMap());
+    await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+      'id': owner._uuid.v4(),
+      'related_transaction_id': supplier.id,
+      'action_type': 'supplier_created',
+      'previous_value': '',
+      'new_value': supplier.name,
+      'timestamp': now.toIso8601String(),
+      'related_entity_id': supplier.id,
+      'description': 'Supplier added: ${supplier.name}',
+    });
+    await txn.completed;
+    return supplier;
+  }
+
+  @override
+  Future<Supplier> update(Supplier supplier) async {
+    final existing = await getById(supplier.id);
+    if (existing == null) throw StateError('Supplier not found.');
+    final updated = supplier.copyWith(version: existing.version + 1, updatedAt: DateTime.now().toUtc());
+    final db = await owner.database;
+    final txn = db.transaction(IndexedDbVyaporaDatabase._suppliersStore, idbModeReadWrite);
+    await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).put(updated.toMap());
+    await txn.completed;
+    return updated;
+  }
+
+  @override
+  Future<SupplierTransaction> recordPurchase({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  }) async {
+    if (!MoneyMath.isPositive(amount)) throw ArgumentError('Purchase amount must be > 0.');
+    final rounded = MoneyMath.round2(amount);
+    final now = DateTime.now().toUtc();
+    final db = await owner.database;
+    final txn = db.transaction(
+      [
+        IndexedDbVyaporaDatabase._suppliersStore,
+        IndexedDbVyaporaDatabase._supplierTxStore,
+        IndexedDbVyaporaDatabase._historyStore,
+      ],
+      idbModeReadWrite,
+    );
+    final supStore = txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore);
+    final raw = await supStore.getObject(supplierId);
+    if (raw == null) {
+      txn.abort();
+      throw StateError('Supplier not found.');
+    }
+    final s = Supplier.fromMap(Map<String, dynamic>.from(raw as Map));
+    final paidNow = paymentMethod == 'credit' ? 0.0 : rounded;
+    final payableAdd = MoneyMath.subtract(rounded, paidNow);
+    final updated = s.copyWith(
+      totalPurchases: MoneyMath.add(s.totalPurchases, rounded),
+      totalPaid: MoneyMath.add(s.totalPaid, paidNow),
+      payableBalance: MoneyMath.add(s.payableBalance, payableAdd),
+      updatedAt: now,
+    );
+    await supStore.put(updated.toMap());
+    final stx = SupplierTransaction(
+      id: owner._uuid.v4(),
+      supplierId: s.id,
+      supplierName: s.name,
+      txType: 'purchase',
+      amount: rounded,
+      paymentMethod: paymentMethod,
+      notes: notes.trim(),
+      timestamp: now,
+    );
+    await txn.objectStore(IndexedDbVyaporaDatabase._supplierTxStore).put(stx.toMap());
+    await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+      'id': owner._uuid.v4(),
+      'related_transaction_id': stx.id,
+      'action_type': 'supplier_purchase',
+      'previous_value': '${s.payableBalance}',
+      'new_value': '${updated.payableBalance}',
+      'timestamp': now.toIso8601String(),
+      'related_entity_id': s.id,
+      'description': 'Supplier purchase â‚¹${rounded.toStringAsFixed(2)} from ${s.name}',
+    });
+    await txn.completed;
+    return stx;
+  }
+
+  @override
+  Future<SupplierTransaction> recordPayment({
+    required String supplierId,
+    required double amount,
+    required String paymentMethod,
+    String notes = '',
+  }) async {
+    if (!MoneyMath.isPositive(amount)) throw ArgumentError('Payment amount must be > 0.');
+    final rounded = MoneyMath.round2(amount);
+    final now = DateTime.now().toUtc();
+    final db = await owner.database;
+    final txn = db.transaction(
+      [
+        IndexedDbVyaporaDatabase._suppliersStore,
+        IndexedDbVyaporaDatabase._supplierTxStore,
+        IndexedDbVyaporaDatabase._historyStore,
+      ],
+      idbModeReadWrite,
+    );
+    final supStore = txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore);
+    final raw = await supStore.getObject(supplierId);
+    if (raw == null) {
+      txn.abort();
+      throw StateError('Supplier not found.');
+    }
+    final s = Supplier.fromMap(Map<String, dynamic>.from(raw as Map));
+    if (MoneyMath.isGreater(rounded, s.payableBalance)) {
+      txn.abort();
+      throw ArgumentError('Payment exceeds supplier payable balance â‚¹${s.payableBalance.toStringAsFixed(2)}.');
+    }
+    final updated = s.copyWith(
+      totalPaid: MoneyMath.add(s.totalPaid, rounded),
+      payableBalance: MoneyMath.clampZero(MoneyMath.subtract(s.payableBalance, rounded)),
+      updatedAt: now,
+    );
+    await supStore.put(updated.toMap());
+    final stx = SupplierTransaction(
+      id: owner._uuid.v4(),
+      supplierId: s.id,
+      supplierName: s.name,
+      txType: 'payment',
+      amount: rounded,
+      paymentMethod: paymentMethod,
+      notes: notes.trim(),
+      timestamp: now,
+    );
+    await txn.objectStore(IndexedDbVyaporaDatabase._supplierTxStore).put(stx.toMap());
+    await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+      'id': owner._uuid.v4(),
+      'related_transaction_id': stx.id,
+      'action_type': 'supplier_payment',
+      'previous_value': '${s.payableBalance}',
+      'new_value': '${updated.payableBalance}',
+      'timestamp': now.toIso8601String(),
+      'related_entity_id': s.id,
+      'description': 'Paid â‚¹${rounded.toStringAsFixed(2)} to supplier ${s.name}',
+    });
+    await txn.completed;
+    return stx;
+  }
+
+  @override
+  Future<List<SupplierTransaction>> getTransactions({String? supplierId}) async {
+    final db = await owner.database;
+    final txn = db.transaction(IndexedDbVyaporaDatabase._supplierTxStore, idbModeReadOnly);
+    final raw = await txn.objectStore(IndexedDbVyaporaDatabase._supplierTxStore).getAll();
+    await txn.completed;
+    return raw
+        .map((e) => SupplierTransaction.fromMap(Map<String, dynamic>.from(e as Map)))
+        .where((t) => supplierId == null || t.supplierId == supplierId)
+        .toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+  }
+}
+
+class _IdbTeamRepo implements TeamRepository {
+  _IdbTeamRepo(this.owner);
+  final IndexedDbVyaporaDatabase owner;
+
+  @override
+  Future<List<TeamMember>> getMembers() async {
+    final db = await owner.database;
+    final txn = db.transaction(IndexedDbVyaporaDatabase._teamStore, idbModeReadOnly);
+    final raw = await txn.objectStore(IndexedDbVyaporaDatabase._teamStore).getAll();
+    await txn.completed;
+    return raw
+        .map((e) => TeamMember.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+  }
+
+  @override
+  Future<TeamMember> inviteMember({
+    required String name,
+    required String phone,
+    required String role,
+    required String relationship,
+    required String deviceName,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  }) async {
+    if (name.trim().isEmpty) throw ArgumentError('Member name is required.');
+    if (phone.trim().length < 7) throw ArgumentError('Valid phone number required.');
+    final now = DateTime.now().toUtc();
+    final member = TeamMember(
+      id: owner._uuid.v4(),
+      name: name.trim(),
+      phone: phone.trim(),
+      role: role,
+      relationship: relationship,
+      status: 'active',
+      deviceName: deviceName.trim().isEmpty ? 'Authorized Device' : deviceName.trim(),
+      canManageFinance: canManageFinance,
+      canManageSettings: canManageSettings,
+      lastSyncAt: now,
+      createdAt: now,
+    );
+    final db = await owner.database;
+    final txn = db.transaction(
+      [IndexedDbVyaporaDatabase._teamStore, IndexedDbVyaporaDatabase._historyStore],
+      idbModeReadWrite,
+    );
+    await txn.objectStore(IndexedDbVyaporaDatabase._teamStore).put(member.toMap());
+    await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+      'id': owner._uuid.v4(),
+      'related_transaction_id': member.id,
+      'action_type': 'team_member_invited',
+      'previous_value': '',
+      'new_value': '${member.name} (${member.role})',
+      'timestamp': now.toIso8601String(),
+      'related_entity_id': member.id,
+      'description': 'Invited ${member.name} as ${member.role} on ${member.deviceName}',
+    });
+    await txn.completed;
+    return member;
+  }
+
+  @override
+  Future<TeamMember> updatePermissions({
+    required String memberId,
+    required String role,
+    required bool canManageFinance,
+    required bool canManageSettings,
+  }) async {
+    final db = await owner.database;
+    final txn = db.transaction(IndexedDbVyaporaDatabase._teamStore, idbModeReadWrite);
+    final store = txn.objectStore(IndexedDbVyaporaDatabase._teamStore);
+    final raw = await store.getObject(memberId);
+    if (raw == null) {
+      txn.abort();
+      throw StateError('Team member not found.');
+    }
+    final existing = TeamMember.fromMap(Map<String, dynamic>.from(raw as Map));
+    final updated = existing.copyWith(
+      role: role,
+      canManageFinance: canManageFinance,
+      canManageSettings: canManageSettings,
+    );
+    await store.put(updated.toMap());
+    await txn.completed;
+    return updated;
+  }
+
+  @override
+  Future<void> revokeAccess(String memberId) async {
+    final db = await owner.database;
+    final txn = db.transaction(
+      [IndexedDbVyaporaDatabase._teamStore, IndexedDbVyaporaDatabase._historyStore],
+      idbModeReadWrite,
+    );
+    final store = txn.objectStore(IndexedDbVyaporaDatabase._teamStore);
+    final raw = await store.getObject(memberId);
+    if (raw != null) {
+      final existing = TeamMember.fromMap(Map<String, dynamic>.from(raw as Map));
+      await store.put(existing.copyWith(status: 'revoked').toMap());
+      await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+        'id': owner._uuid.v4(),
+        'related_transaction_id': memberId,
+        'action_type': 'team_access_revoked',
+        'previous_value': 'active',
+        'new_value': 'revoked',
+        'timestamp': DateTime.now().toUtc().toIso8601String(),
+        'related_entity_id': memberId,
+        'description': 'Revoked access for ${existing.name} (${existing.deviceName})',
       });
     }
     await txn.completed;
