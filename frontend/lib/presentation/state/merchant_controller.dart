@@ -15,12 +15,17 @@ class MerchantController extends ChangeNotifier {
     required this.apiClient,
     required this.syncEngine,
     Connectivity? connectivity,
+    this.enableAutoSync = true,
   }) : _connectivity = connectivity ?? Connectivity();
 
   final LocalStore localStore;
   final SyncApiClient apiClient;
   final SyncEngine syncEngine;
   final Connectivity _connectivity;
+
+  /// Legacy auto-sync toggle. Disabled in app startup because
+  /// [WorkspaceController] owns the authoritative [SyncService].
+  final bool enableAutoSync;
 
   StreamSubscription<List<ConnectivityResult>>? _connectivitySub;
 
@@ -70,6 +75,10 @@ class MerchantController extends ChangeNotifier {
 
     final initialConnectivity = await _connectivity.checkConnectivity();
     _isOnline = !initialConnectivity.contains(ConnectivityResult.none);
+    if (!enableAutoSync) {
+      return;
+    }
+
     _connectivitySub = _connectivity.onConnectivityChanged.listen((results) {
       final nowOnline = !results.contains(ConnectivityResult.none);
       if (nowOnline && !_isOnline) {

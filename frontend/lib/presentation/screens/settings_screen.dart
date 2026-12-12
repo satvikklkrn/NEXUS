@@ -136,7 +136,58 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         SectionHeader(
           title: strings.t('settings'),
-          subtitle: 'Language, mobile number verification, theme & store preferences',
+          subtitle: 'Interface mode, language, mobile number, theme & preferences',
+        ),
+        const SizedBox(height: 14),
+
+        // 0. Interface Mode (Simple Mode by Default + Optional Advanced Mode)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Interface Mode',
+                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                const Text(
+                  'Choose Simple Mode for easy everyday billing and khata, or Advanced Mode for full analytics and sync details.',
+                  style: TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
+                ),
+                const SizedBox(height: 12),
+                RadioListTile<bool>(
+                  value: false,
+                  groupValue: s.isAdvancedMode,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text(
+                    'Simple Mode (Recommended)',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Big clear buttons, simple everyday words, and less clutter.',
+                  ),
+                  onChanged: (_) => widget.workspace.setAdvancedMode(false),
+                ),
+                RadioListTile<bool>(
+                  value: true,
+                  groupValue: s.isAdvancedMode,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text(
+                    'Advanced Mode',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Shows detailed charts, inventory costs, sync diagnostics & thresholds.',
+                  ),
+                  onChanged: (_) => widget.workspace.setAdvancedMode(true),
+                ),
+              ],
+            ),
+          ),
         ),
         const SizedBox(height: 14),
 
@@ -280,40 +331,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     'Inventory, Collection & Sync Preferences',
                     style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: _thresholdCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Default Low-Stock Threshold',
+                  if (s.isAdvancedMode) ...[
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _thresholdCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Default Low-Stock Threshold',
+                            ),
+                            validator: (v) {
+                              final n = int.tryParse((v ?? '').trim());
+                              if (n == null || n < 0) return 'Enter >= 0';
+                              return null;
+                            },
                           ),
-                          validator: (v) {
-                            final n = int.tryParse((v ?? '').trim());
-                            if (n == null || n < 0) return 'Enter >= 0';
-                            return null;
-                          },
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          controller: _overdueDaysCtrl,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(
-                            labelText: 'Defaulter Overdue Days',
-                          ),
-                          validator: (v) {
-                            final n = int.tryParse((v ?? '').trim());
-                            if (n == null || n < 1) return 'Enter >= 1';
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _overdueDaysCtrl,
+                            keyboardType: TextInputType.number,
+                            decoration: const InputDecoration(
+                              labelText: 'Defaulter Overdue Days',
+                            ),
+                            validator: (v) {
+                              final n = int.tryParse((v ?? '').trim());
+                              if (n == null || n < 1) return 'Enter >= 1';
                             return null;
                           },
                         ),
                       ),
                     ],
                   ),
+                  ],
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,

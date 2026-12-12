@@ -103,15 +103,24 @@ class _HomeShellState extends State<HomeShell> {
   }
 
   Widget _buildLedgerTopBar(AppStrings strings, int syncBadgeCount) {
+    final isSimple = widget.workspace.isSimpleMode;
     final items = <(LedgerSubView, IconData, String)>[
-      (LedgerSubView.dashboard, Icons.dashboard_outlined, strings.t('dashboard')),
-      (LedgerSubView.customers, Icons.people_outline_rounded, strings.t('customers')),
-      (LedgerSubView.billing, Icons.point_of_sale_outlined, strings.t('billing')),
-      (LedgerSubView.inventory, Icons.inventory_2_outlined, strings.t('inventory')),
-      (LedgerSubView.payments, Icons.payments_outlined, strings.t('payments')),
-      (LedgerSubView.reports, Icons.bar_chart_outlined, strings.t('reports')),
-      (LedgerSubView.history, Icons.receipt_long_outlined, strings.t('history')),
-      (LedgerSubView.syncCenter, Icons.cloud_sync_outlined, strings.t('sync_center')),
+      if (isSimple) ...[
+        (LedgerSubView.dashboard, Icons.home_outlined, 'Home'),
+        (LedgerSubView.billing, Icons.point_of_sale_outlined, 'New Bill'),
+        (LedgerSubView.payments, Icons.currency_rupee_rounded, 'Collect Money'),
+        (LedgerSubView.customers, Icons.people_outline_rounded, 'Customers'),
+        (LedgerSubView.inventory, Icons.inventory_2_outlined, 'My Stock'),
+      ] else ...[
+        (LedgerSubView.dashboard, Icons.dashboard_outlined, strings.t('dashboard')),
+        (LedgerSubView.customers, Icons.people_outline_rounded, strings.t('customers')),
+        (LedgerSubView.billing, Icons.point_of_sale_outlined, strings.t('billing')),
+        (LedgerSubView.inventory, Icons.inventory_2_outlined, strings.t('inventory')),
+        (LedgerSubView.payments, Icons.payments_outlined, strings.t('payments')),
+        (LedgerSubView.reports, Icons.bar_chart_outlined, strings.t('reports')),
+        (LedgerSubView.history, Icons.receipt_long_outlined, strings.t('history')),
+        (LedgerSubView.syncCenter, Icons.cloud_sync_outlined, strings.t('sync_center')),
+      ],
     ];
 
     return Container(

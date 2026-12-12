@@ -30,6 +30,7 @@ void main() {
     localStore: localStore,
     apiClient: apiClient,
     syncEngine: syncEngine,
+    enableAutoSync: false,
   )..init();
 
   final workspaceController = WorkspaceController(

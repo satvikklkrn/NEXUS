@@ -647,6 +647,179 @@ class PostgresOperationsSyncStore(OperationsSyncStore):
             )
             return self._record_ack(cur, merchant_id, op, "accepted", now)
 
+        if op.operation_type == "customer_delete":
+            cur.execute("SELECT * FROM customers WHERE id = %s AND merchant_id = %s", (op.entity_id, merchant_id))
+            row = cur.fetchone()
+            if row is not None and row.get("deleted_at") is None:
+                base_version = int(p.get("base_version", row["version"]))
+                server_version = int(row["version"])
+                if base_version > 0 and base_version != server_version:
+                    conflict_id = str(uuid.uuid4())
+                    cur.execute(
+                        """
+                        INSERT INTO conflict_records (
+                            id, merchant_id, entity_id, entity_type, conflicting_field,
+                            local_version, server_version, device_id,
+                            local_payload_json, server_payload_json,
+                            resolution_status, created_at
+                        ) VALUES (%s, %s, %s, 'customer', 'delete', %s, %s, %s, %s, %s, 'unresolved', %s)
+                        """,
+                        (conflict_id, merchant_id, op.entity_id, base_version, server_version, op.device_id, json.dumps(p), json.dumps(dict(row), default=str), now),
+                    )
+                    return self._record_ack(cur, merchant_id, op, "conflict", now, server_version=server_version, detail="Customer edited on another device before deletion", conflict_id=conflict_id)
+                cur.execute("UPDATE customers SET deleted_at = %s, version = version + 1, updated_at = %s WHERE id = %s AND merchant_id = %s", (now, now, op.entity_id, merchant_id))
+            return self._record_ack(cur, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "product_delete":
+            cur.execute("SELECT * FROM products WHERE id = %s AND merchant_id = %s", (op.entity_id, merchant_id))
+            row = cur.fetchone()
+            if row is not None and row.get("deleted_at") is None:
+                base_version = int(p.get("base_version", row["version"]))
+                server_version = int(row["version"])
+                if base_version > 0 and base_version != server_version:
+                    conflict_id = str(uuid.uuid4())
+                    cur.execute(
+                        """
+                        INSERT INTO conflict_records (
+                            id, merchant_id, entity_id, entity_type, conflicting_field,
+                            local_version, server_version, device_id,
+                            local_payload_json, server_payload_json,
+                            resolution_status, created_at
+                        ) VALUES (%s, %s, %s, 'product', 'delete', %s, %s, %s, %s, %s, 'unresolved', %s)
+                        """,
+                        (conflict_id, merchant_id, op.entity_id, base_version, server_version, op.device_id, json.dumps(p), json.dumps(dict(row), default=str), now),
+                    )
+                    return self._record_ack(cur, merchant_id, op, "conflict", now, server_version=server_version, detail="Product edited on another device before deletion", conflict_id=conflict_id)
+                cur.execute("UPDATE products SET deleted_at = %s, version = version + 1, updated_at = %s WHERE id = %s AND merchant_id = %s", (now, now, op.entity_id, merchant_id))
+            return self._record_ack(cur, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "supplier_create":
+            opening = _money(p.get("opening_payable", 0.0))
+            cur.execute(
+                """
+                INSERT INTO suppliers (
+                    id, merchant_id, name, phone, address,
+                    total_purchases, total_paid, payable_balance, notes,
+                    version, deleted_at, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, 0, %s, %s, 1, NULL, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (op.entity_id, merchant_id, str(p.get("name", "")).strip(), str(p.get("phone", "")).strip(), str(p.get("address", "")).strip(), opening, opening, str(p.get("notes", "")).strip(), op.client_timestamp, now),
+            )
+            return self._record_ack(cur, merchant_id, op, "accepted", now, server_version=1)
+
+        if op.operation_type == "supplier_update":
+            cur.execute("SELECT * FROM suppliers WHERE id = %s AND merchant_id = %s", (op.entity_id, merchant_id))
+            row = cur.fetchone()
+            if row is None:
+                return self._record_ack(cur, merchant_id, op, "rejected", now, detail="Supplier not found")
+            base_version = int(p.get("base_version", 1))
+            server_version = int(row["version"])
+            if base_version != server_version:
+                conflict_id = str(uuid.uuid4())
+                cur.execute(
+                    """
+                    INSERT INTO conflict_records (
+                        id, merchant_id, entity_id, entity_type, conflicting_field,
+                        local_version, server_version, device_id,
+                        local_payload_json, server_payload_json,
+                        resolution_status, created_at
+                    ) VALUES (%s, %s, %s, 'supplier', 'profile', %s, %s, %s, %s, %s, 'unresolved', %s)
+                    """,
+                    (conflict_id, merchant_id, op.entity_id, base_version, server_version, op.device_id, json.dumps(p), json.dumps(dict(row), default=str), now),
+                )
+                return self._record_ack(cur, merchant_id, op, "conflict", now, server_version=server_version, detail="Supplier conflict detected", conflict_id=conflict_id)
+            new_version = server_version + 1
+            cur.execute(
+                "UPDATE suppliers SET name = %s, phone = %s, address = %s, notes = %s, version = %s, updated_at = %s WHERE id = %s AND merchant_id = %s",
+                (str(p.get("name", row["name"])).strip(), str(p.get("phone", row["phone"])).strip(), str(p.get("address", row["address"])).strip(), str(p.get("notes", row["notes"])).strip(), new_version, now, op.entity_id, merchant_id),
+            )
+            return self._record_ack(cur, merchant_id, op, "accepted", now, server_version=new_version)
+
+        if op.operation_type == "supplier_delete":
+            cur.execute("UPDATE suppliers SET deleted_at = %s, version = version + 1, updated_at = %s WHERE id = %s AND merchant_id = %s AND deleted_at IS NULL", (now, now, op.entity_id, merchant_id))
+            return self._record_ack(cur, merchant_id, op, "accepted", now)
+
+        if op.operation_type in ("supplier_purchase", "supplier_payment"):
+            supplier_id = str(p.get("supplier_id", ""))
+            cur.execute("SELECT * FROM suppliers WHERE id = %s AND merchant_id = %s", (supplier_id, merchant_id))
+            sup = cur.fetchone()
+            if sup is None:
+                return self._record_ack(cur, merchant_id, op, "rejected", now, detail="Supplier not found")
+            amount = _money(p.get("amount", 0))
+            if amount <= 0:
+                return self._record_ack(cur, merchant_id, op, "rejected", now, detail="Amount must be > 0")
+            tx_type = "purchase" if op.operation_type == "supplier_purchase" else "payment"
+            if tx_type == "payment" and amount > _money(sup["payable_balance"]) + Decimal("0.01"):
+                return self._record_ack(cur, merchant_id, op, "rejected", now, detail="Payment exceeds supplier payable balance")
+            cur.execute(
+                """
+                INSERT INTO supplier_transactions (
+                    id, merchant_id, operation_id, supplier_id, supplier_name,
+                    tx_type, amount, payment_method, notes, created_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                """,
+                (op.entity_id, merchant_id, op.operation_id, supplier_id, str(sup["name"]), tx_type, amount, str(p.get("payment_method", "cash")), str(p.get("notes", "")), now),
+            )
+            if tx_type == "purchase":
+                new_purchases = _money(sup["total_purchases"]) + amount
+                new_paid = _money(sup["total_paid"])
+            else:
+                new_purchases = _money(sup["total_purchases"])
+                new_paid = _money(sup["total_paid"]) + amount
+            new_payable = max(Decimal("0.00"), new_purchases - new_paid)
+            cur.execute("UPDATE suppliers SET total_purchases = %s, total_paid = %s, payable_balance = %s, version = version + 1, updated_at = %s WHERE id = %s AND merchant_id = %s", (new_purchases, new_paid, new_payable, now, supplier_id, merchant_id))
+            return self._record_ack(cur, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "team_create":
+            cur.execute(
+                """
+                INSERT INTO team_members (
+                    id, merchant_id, name, phone, role, relationship, status,
+                    device_name, can_manage_finance, can_manage_settings,
+                    last_sync_at, version, deleted_at, created_at, updated_at
+                ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, 1, NULL, %s, %s)
+                ON CONFLICT (id) DO NOTHING
+                """,
+                (op.entity_id, merchant_id, str(p.get("name", "")).strip(), str(p.get("phone", "")).strip(), str(p.get("role", "Staff")).strip(), str(p.get("relationship", "Staff")).strip(), str(p.get("status", "active")).strip(), str(p.get("device_name", "Authorized Device")).strip(), bool(p.get("can_manage_finance")), bool(p.get("can_manage_settings")), p.get("last_sync_at", op.client_timestamp), op.client_timestamp, now),
+            )
+            return self._record_ack(cur, merchant_id, op, "accepted", now, server_version=1)
+
+        if op.operation_type == "team_update":
+            cur.execute("SELECT * FROM team_members WHERE id = %s AND merchant_id = %s", (op.entity_id, merchant_id))
+            row = cur.fetchone()
+            if row is None:
+                return self._record_ack(cur, merchant_id, op, "rejected", now, detail="Team member not found")
+            new_version = int(row["version"]) + 1
+            cur.execute(
+                "UPDATE team_members SET role = %s, status = %s, can_manage_finance = %s, can_manage_settings = %s, version = %s, updated_at = %s WHERE id = %s AND merchant_id = %s",
+                (str(p.get("role", row["role"])), str(p.get("status", row["status"])), bool(p.get("can_manage_finance", row["can_manage_finance"])), bool(p.get("can_manage_settings", row["can_manage_settings"])), new_version, now, op.entity_id, merchant_id),
+            )
+            return self._record_ack(cur, merchant_id, op, "accepted", now, server_version=new_version)
+
+        if op.operation_type == "team_delete":
+            cur.execute("UPDATE team_members SET deleted_at = %s, status = 'deleted', version = version + 1, updated_at = %s WHERE id = %s AND merchant_id = %s AND deleted_at IS NULL", (now, now, op.entity_id, merchant_id))
+            return self._record_ack(cur, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "settings_update":
+            cur.execute("SELECT version FROM merchant_settings WHERE merchant_id = %s", (merchant_id,))
+            existing = cur.fetchone()
+            next_version = (int(existing["version"]) + 1) if existing else 1
+            settings_payload = dict(p.get("settings") or p)
+            settings_payload["updated_at"] = now.isoformat()
+            cur.execute(
+                """
+                INSERT INTO merchant_settings (merchant_id, settings_json, version, updated_at)
+                VALUES (%s, %s, %s, %s)
+                ON CONFLICT (merchant_id) DO UPDATE SET
+                    settings_json = EXCLUDED.settings_json,
+                    version = EXCLUDED.version,
+                    updated_at = EXCLUDED.updated_at
+                """,
+                (merchant_id, json.dumps(settings_payload), next_version, now),
+            )
+            return self._record_ack(cur, merchant_id, op, "accepted", now, server_version=next_version)
+
         raise ValueError(f"Unsupported operation_type: {op.operation_type}")
 
     def get_changes(
@@ -666,6 +839,14 @@ class PostgresOperationsSyncStore(OperationsSyncStore):
                     payments = cur.fetchall()
                     cur.execute("SELECT * FROM stock_movements WHERE merchant_id = %s AND created_at > %s ORDER BY created_at ASC LIMIT %s", (merchant_id, cursor, limit))
                     stock_movements = cur.fetchall()
+                    cur.execute("SELECT * FROM suppliers WHERE merchant_id = %s AND updated_at > %s ORDER BY updated_at ASC LIMIT %s", (merchant_id, cursor, limit))
+                    suppliers = cur.fetchall()
+                    cur.execute("SELECT * FROM supplier_transactions WHERE merchant_id = %s AND created_at > %s ORDER BY created_at ASC LIMIT %s", (merchant_id, cursor, limit))
+                    supplier_transactions = cur.fetchall()
+                    cur.execute("SELECT * FROM team_members WHERE merchant_id = %s AND updated_at > %s ORDER BY updated_at ASC LIMIT %s", (merchant_id, cursor, limit))
+                    team_members = cur.fetchall()
+                    cur.execute("SELECT * FROM merchant_settings WHERE merchant_id = %s AND updated_at > %s", (merchant_id, cursor))
+                    s_row = cur.fetchone()
                 else:
                     cur.execute("SELECT * FROM customers WHERE merchant_id = %s ORDER BY updated_at ASC LIMIT %s", (merchant_id, limit))
                     customers = cur.fetchall()
@@ -677,12 +858,30 @@ class PostgresOperationsSyncStore(OperationsSyncStore):
                     payments = cur.fetchall()
                     cur.execute("SELECT * FROM stock_movements WHERE merchant_id = %s ORDER BY created_at ASC LIMIT %s", (merchant_id, limit))
                     stock_movements = cur.fetchall()
+                    cur.execute("SELECT * FROM suppliers WHERE merchant_id = %s ORDER BY updated_at ASC LIMIT %s", (merchant_id, limit))
+                    suppliers = cur.fetchall()
+                    cur.execute("SELECT * FROM supplier_transactions WHERE merchant_id = %s ORDER BY created_at ASC LIMIT %s", (merchant_id, limit))
+                    supplier_transactions = cur.fetchall()
+                    cur.execute("SELECT * FROM team_members WHERE merchant_id = %s ORDER BY updated_at ASC LIMIT %s", (merchant_id, limit))
+                    team_members = cur.fetchall()
+                    cur.execute("SELECT * FROM merchant_settings WHERE merchant_id = %s", (merchant_id,))
+                    s_row = cur.fetchone()
+        merchant_settings = None
+        if s_row is not None:
+            raw_s = s_row["settings_json"]
+            merchant_settings = dict(raw_s) if isinstance(raw_s, dict) else json.loads(raw_s)
+            merchant_settings["version"] = s_row["version"]
+            merchant_settings["updated_at"] = s_row["updated_at"].isoformat() if hasattr(s_row["updated_at"], "isoformat") else str(s_row["updated_at"])
         return RemoteChangesResponse(
             customers=customers,
             products=products,
             sales=sales,
             payments=payments,
             stock_movements=stock_movements,
+            suppliers=suppliers,
+            supplier_transactions=supplier_transactions,
+            team_members=team_members,
+            merchant_settings=merchant_settings,
             server_time=now,
             next_cursor=now.isoformat(),
         )

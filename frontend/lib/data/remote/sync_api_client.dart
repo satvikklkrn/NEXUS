@@ -68,6 +68,10 @@ class RemoteChangesPayload {
     required this.sales,
     required this.payments,
     required this.stockMovements,
+    this.suppliers = const [],
+    this.supplierTransactions = const [],
+    this.teamMembers = const [],
+    this.merchantSettings,
     required this.serverTime,
     this.nextCursor,
   });
@@ -77,6 +81,10 @@ class RemoteChangesPayload {
   final List<Map<String, dynamic>> sales;
   final List<Map<String, dynamic>> payments;
   final List<Map<String, dynamic>> stockMovements;
+  final List<Map<String, dynamic>> suppliers;
+  final List<Map<String, dynamic>> supplierTransactions;
+  final List<Map<String, dynamic>> teamMembers;
+  final Map<String, dynamic>? merchantSettings;
   final DateTime serverTime;
   final String? nextCursor;
 }
@@ -305,6 +313,12 @@ class HttpSyncApiClient implements SyncApiClient {
       sales: mapList('sales'),
       payments: mapList('payments'),
       stockMovements: mapList('stock_movements'),
+      suppliers: mapList('suppliers'),
+      supplierTransactions: mapList('supplier_transactions'),
+      teamMembers: mapList('team_members'),
+      merchantSettings: data['merchant_settings'] is Map
+          ? Map<String, dynamic>.from(data['merchant_settings'] as Map)
+          : null,
       serverTime: DateTime.parse(data['server_time'] as String).toUtc(),
       nextCursor: data['next_cursor'] as String?,
     );

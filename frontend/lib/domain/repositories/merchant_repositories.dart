@@ -109,6 +109,7 @@ abstract class SupplierRepository {
     String notes = '',
   });
   Future<Supplier> update(Supplier supplier);
+  Future<void> delete(String id);
   Future<SupplierTransaction> recordPurchase({
     required String supplierId,
     required double amount,
@@ -142,6 +143,7 @@ abstract class TeamRepository {
     required bool canManageSettings,
   });
   Future<void> revokeAccess(String memberId);
+  Future<void> deleteMember(String memberId);
 }
 
 /// Platform-independent database facade backed by SQLite (Android)
@@ -166,6 +168,57 @@ abstract class VyaporaDatabase {
     required List<Map<String, dynamic>> sales,
     required List<Map<String, dynamic>> payments,
     required List<Map<String, dynamic>> stockMovements,
+    List<Map<String, dynamic>> suppliers = const [],
+    List<Map<String, dynamic>> supplierTransactions = const [],
+    List<Map<String, dynamic>> teamMembers = const [],
+    Map<String, dynamic>? merchantSettings,
   });
+
+  /// Atomically restores validated backup records while preserving IDs and
+  /// avoiding duplicate outbox uploads.
+  Future<BackupRestoreResult> restoreBackup({
+    required List<Customer> customers,
+    required List<Supplier> suppliers,
+    required List<SupplierTransaction> supplierTransactions,
+    required List<Product> products,
+    required List<LocalTransaction> transactions,
+    required List<TransactionHistoryEntry> history,
+    required List<TeamMember> teamMembers,
+    MerchantSettings? settings,
+    required bool replaceExisting,
+  });
+}
+
+class BackupRestoreResult {
+  const BackupRestoreResult({
+    required this.customersRestored,
+    required this.suppliersRestored,
+    required this.supplierTransactionsRestored,
+    required this.productsRestored,
+    required this.transactionsRestored,
+    required this.historyRestored,
+    required this.teamMembersRestored,
+    required this.settingsRestored,
+    required this.skippedDuplicates,
+  });
+
+  final int customersRestored;
+  final int suppliersRestored;
+  final int supplierTransactionsRestored;
+  final int productsRestored;
+  final int transactionsRestored;
+  final int historyRestored;
+  final int teamMembersRestored;
+  final bool settingsRestored;
+  final int skippedDuplicates;
+
+  int get totalRestored =>
+      customersRestored +
+      suppliersRestored +
+      supplierTransactionsRestored +
+      productsRestored +
+      transactionsRestored +
+      historyRestored +
+      teamMembersRestored;
 }
 

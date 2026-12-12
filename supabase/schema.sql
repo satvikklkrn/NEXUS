@@ -226,3 +226,83 @@ CREATE POLICY sync_acks_merchant_isolation ON sync_acknowledgements
 CREATE POLICY conflicts_merchant_isolation ON conflict_records
     USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
     WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+
+-- Phase 5 Complete Offline Data Sync Extensions
+ALTER TABLE customers ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMPTZ NULL;
+
+CREATE TABLE IF NOT EXISTS suppliers (
+    id TEXT PRIMARY KEY,
+    merchant_id UUID NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    address TEXT NOT NULL DEFAULT '',
+    total_purchases NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    total_paid NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    payable_balance NUMERIC(14, 2) NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS supplier_transactions (
+    id TEXT PRIMARY KEY,
+    merchant_id UUID NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+    operation_id TEXT NOT NULL,
+    supplier_id TEXT NOT NULL,
+    supplier_name TEXT NOT NULL DEFAULT '',
+    tx_type TEXT NOT NULL CHECK (tx_type IN ('purchase', 'payment')),
+    amount NUMERIC(14, 2) NOT NULL CHECK (amount > 0),
+    payment_method TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_supplier_tx_op UNIQUE (merchant_id, operation_id)
+);
+
+CREATE TABLE IF NOT EXISTS team_members (
+    id TEXT PRIMARY KEY,
+    merchant_id UUID NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    role TEXT NOT NULL,
+    relationship TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    device_name TEXT NOT NULL DEFAULT 'Authorized Device',
+    can_manage_finance BOOLEAN NOT NULL DEFAULT FALSE,
+    can_manage_settings BOOLEAN NOT NULL DEFAULT FALSE,
+    last_sync_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    version INTEGER NOT NULL DEFAULT 1,
+    deleted_at TIMESTAMPTZ NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS merchant_settings (
+    merchant_id UUID PRIMARY KEY REFERENCES merchants(id) ON DELETE CASCADE,
+    settings_json JSONB NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+ALTER TABLE suppliers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE supplier_transactions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE team_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE merchant_settings ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY suppliers_merchant_isolation ON suppliers
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+
+CREATE POLICY supplier_tx_merchant_isolation ON supplier_transactions
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+
+CREATE POLICY team_members_merchant_isolation ON team_members
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));
+
+CREATE POLICY merchant_settings_isolation ON merchant_settings
+    USING (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()))
+    WITH CHECK (merchant_id IN (SELECT id FROM merchants WHERE owner_user_id = auth.uid()));

@@ -429,4 +429,46 @@ void main() {
     expect(res2.message, contains('error'));
     expect(await db.outbox.getLastSyncedAt(), now);
   });
+
+  testWidgets('Narrow mobile (320px) Billing & Payments render without RenderFlex overflow', (tester) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final ws = await tester.runAsync(() => _makeWorkspace('p1_narrow_mobile'));
+    await tester.runAsync(() async {
+      await ws!.addCustomer(
+        name: 'Sri Venkateshwara Wholesale Provision Store',
+        phone: '+919988776655',
+        openingBalance: 12500.0,
+      );
+      await ws.addProduct(
+        name: 'Basmati Rice (25kg)',
+        sku: 'R-25',
+        category: 'Grains',
+        price: 1850.0,
+        stockQty: 20,
+        lowStockThreshold: 5,
+        unit: 'bag',
+      );
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VyaPoraTheme.light(),
+        home: Scaffold(body: BillingScreen(workspace: ws!, isDesktop: false)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VyaPoraTheme.light(),
+        home: Scaffold(body: PaymentsScreen(workspace: ws, isDesktop: false)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -164,7 +164,19 @@ void main() {
     expect(find.text('Help & Support'), findsOneWidget);
     expect(find.text('Settings'), findsOneWidget);
 
-    // Confirm Ledger sub-options are at the top of the Ledger main page
+    // Confirm Simple Mode (default) shows the 5 clean everyday tabs at the top
+    expect(find.widgetWithText(ChoiceChip, 'Home'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'New Bill'), findsWidgets);
+    expect(find.widgetWithText(ChoiceChip, 'Collect Money'), findsWidgets);
+    expect(find.widgetWithText(ChoiceChip, 'Customers'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'My Stock'), findsWidgets);
+
+    await tester.tap(find.widgetWithText(ChoiceChip, 'New Bill'));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    // Switch to Advanced Mode and confirm all 8 Ledger tabs appear
+    await tester.runAsync(() => workspace.setAdvancedMode(true));
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.widgetWithText(ChoiceChip, 'Dashboard'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Customer Ledger'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Billing'), findsOneWidget);
@@ -173,10 +185,6 @@ void main() {
     expect(find.widgetWithText(ChoiceChip, 'Reports'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'History'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Sync Center'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Billing'));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(find.text('Billing'), findsWidgets);
 
     await tester.tap(find.text('Account'));
     await tester.pump(const Duration(milliseconds: 300));
@@ -213,8 +221,8 @@ void main() {
 
     expect(find.byType(NavigationBar), findsOneWidget);
     expect(find.text('Quick Actions'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'Dashboard'), findsOneWidget);
-    expect(find.widgetWithText(ChoiceChip, 'Billing'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Home'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'New Bill'), findsWidgets);
 
     await tester.tap(find.text('Menu'));
     await tester.pump(const Duration(milliseconds: 300));

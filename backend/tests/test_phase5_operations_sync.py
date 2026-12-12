@@ -298,3 +298,245 @@ def test_conflict_detection_resolution_and_stock_movements(tmp_path: Path) -> No
     finally:
         settings.api_key = ""
 
+
+def test_phase5_complete_sync_deletes_suppliers_team_settings(tmp_path):
+    client = _make_client(tmp_path)
+    merchant_id = "merchant-complete-1"
+    now = datetime.now(timezone.utc).isoformat()
+
+    batch1 = client.post(
+        "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
+        json={
+            "merchant_id": merchant_id,
+            "operations": [
+                {
+                    "operation_id": "op-c-1",
+                    "entity_id": "cust-del-1",
+                    "entity_type": "customer",
+                    "operation_type": "customer_create",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 1,
+                    "payload": {"name": "To Delete", "phone": "+919000011111"},
+                },
+                {
+                    "operation_id": "op-p-1",
+                    "entity_id": "prod-del-1",
+                    "entity_type": "product",
+                    "operation_type": "product_create",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 2,
+                    "payload": {
+                        "name": "Old Soap",
+                        "sku": "OS-1",
+                        "selling_price": 30.0,
+                        "current_stock": 10,
+                    },
+                },
+                {
+                    "operation_id": "op-s-1",
+                    "entity_id": "sup-1",
+                    "entity_type": "supplier",
+                    "operation_type": "supplier_create",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 3,
+                    "payload": {
+                        "name": "Deccan Mills",
+                        "phone": "+919888877777",
+                        "opening_payable": 0.0,
+                    },
+                },
+                {
+                    "operation_id": "op-sp-1",
+                    "entity_id": "stx-1",
+                    "entity_type": "supplier_transaction",
+                    "operation_type": "supplier_purchase",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 4,
+                    "payload": {
+                        "supplier_id": "sup-1",
+                        "amount": 1500.0,
+                        "payment_method": "credit",
+                        "notes": "Grain lot",
+                    },
+                },
+                {
+                    "operation_id": "op-spay-1",
+                    "entity_id": "stx-2",
+                    "entity_type": "supplier_transaction",
+                    "operation_type": "supplier_payment",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 5,
+                    "payload": {
+                        "supplier_id": "sup-1",
+                        "amount": 500.0,
+                        "payment_method": "upi",
+                        "notes": "Advance",
+                    },
+                },
+                {
+                    "operation_id": "op-tm-1",
+                    "entity_id": "tm-1",
+                    "entity_type": "team_member",
+                    "operation_type": "team_create",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 6,
+                    "payload": {
+                        "name": "Anil",
+                        "phone": "+919777766666",
+                        "role": "Staff",
+                        "relationship": "Staff",
+                        "device_name": "Counter Phone",
+                        "can_manage_finance": False,
+                        "can_manage_settings": False,
+                    },
+                },
+                {
+                    "operation_id": "op-set-1",
+                    "entity_id": "merchant_settings",
+                    "entity_type": "merchant_settings",
+                    "operation_type": "settings_update",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 7,
+                    "payload": {
+                        "settings": {
+                            "owner_name": "Satvik",
+                            "business_name": "Satvik Kirana",
+                            "language_code": "kn",
+                            "is_dark_mode": 1,
+                        }
+                    },
+                },
+            ],
+        },
+    )
+    assert batch1.status_code == 200
+    assert all(a["status"] == "accepted" for a in batch1.json()["acknowledgements"])
+
+    # Duplicate delivery returns duplicate
+    dup = client.post(
+        "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
+        json={
+            "merchant_id": merchant_id,
+            "operations": [
+                {
+                    "operation_id": "op-sp-1",
+                    "entity_id": "stx-1",
+                    "entity_type": "supplier_transaction",
+                    "operation_type": "supplier_purchase",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 4,
+                    "payload": {
+                        "supplier_id": "sup-1",
+                        "amount": 1500.0,
+                        "payment_method": "credit",
+                        "notes": "Grain lot",
+                    },
+                }
+            ],
+        },
+    )
+    assert dup.json()["acknowledgements"][0]["status"] == "duplicate"
+
+    # Supplier update conflict detection (stale base_version=0 vs 1)
+    conflict_res = client.post(
+        "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
+        json={
+            "merchant_id": merchant_id,
+            "operations": [
+                {
+                    "operation_id": "op-sup-conf",
+                    "entity_id": "sup-1",
+                    "entity_type": "supplier",
+                    "operation_type": "supplier_update",
+                    "device_id": "dev-2",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 1,
+                    "payload": {
+                        "name": "Deccan Conflicted",
+                        "phone": "+919888877777",
+                        "base_version": 0,
+                    },
+                }
+            ],
+        },
+    )
+    assert conflict_res.json()["acknowledgements"][0]["status"] == "conflict"
+
+    # Deletions propagate as tombstones
+    deletes = client.post(
+        "/api/v1/sync/operations",
+        headers={"X-Merchant-Id": merchant_id},
+        json={
+            "merchant_id": merchant_id,
+            "operations": [
+                {
+                    "operation_id": "op-c-del",
+                    "entity_id": "cust-del-1",
+                    "entity_type": "customer",
+                    "operation_type": "customer_delete",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 8,
+                    "payload": {"base_version": 1},
+                },
+                {
+                    "operation_id": "op-p-del",
+                    "entity_id": "prod-del-1",
+                    "entity_type": "product",
+                    "operation_type": "product_delete",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 9,
+                    "payload": {"base_version": 1},
+                },
+                {
+                    "operation_id": "op-tm-del",
+                    "entity_id": "tm-1",
+                    "entity_type": "team_member",
+                    "operation_type": "team_delete",
+                    "device_id": "dev-1",
+                    "user_id": merchant_id,
+                    "client_timestamp": now,
+                    "local_sequence": 10,
+                    "payload": {},
+                },
+            ],
+        },
+    )
+    assert all(a["status"] == "accepted" for a in deletes.json()["acknowledgements"])
+
+    changes = client.get(
+        "/api/v1/sync/changes",
+        params={"merchant_id": merchant_id},
+        headers={"X-Merchant-Id": merchant_id},
+    ).json()
+    assert changes["customers"][0]["deleted_at"] is not None
+    assert changes["products"][0]["deleted_at"] is not None
+    assert changes["suppliers"][0]["payable_balance"] == 1000.0
+    assert len(changes["supplier_transactions"]) == 2
+    assert changes["team_members"][0]["deleted_at"] is not None
+    assert changes["merchant_settings"]["business_name"] == "Satvik Kirana"
+
+

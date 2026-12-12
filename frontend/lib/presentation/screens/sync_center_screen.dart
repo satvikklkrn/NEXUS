@@ -151,13 +151,14 @@ class SyncCenterScreen extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        SectionHeader(
-          title: 'Recent Sync Entries (${workspace.outboxOperations.length})',
-          subtitle: 'Saved safely on this device even if you restart or lose internet',
-        ),
-        const SizedBox(height: 8),
-        if (workspace.outboxOperations.isEmpty)
+        if (workspace.isAdvancedMode) ...[
+          const SizedBox(height: 18),
+          SectionHeader(
+            title: 'Recent Sync Entries (${workspace.outboxOperations.length})',
+            subtitle: 'Saved safely on this device even if you restart or lose internet',
+          ),
+          const SizedBox(height: 8),
+          if (workspace.outboxOperations.isEmpty)
           const Card(
             child: Padding(
               padding: EdgeInsets.all(16),
@@ -204,13 +205,15 @@ class SyncCenterScreen extends StatelessWidget {
               ),
             ),
           ),
-        const SizedBox(height: 18),
-        SectionHeader(
-          title: 'Unresolved Conflicts (${workspace.unresolvedConflictCount})',
-          subtitle: 'Preserved local & server versions requiring review',
-        ),
-        const SizedBox(height: 8),
-        if (workspace.entityConflicts.isEmpty)
+        ],
+        if (workspace.isAdvancedMode || workspace.entityConflicts.isNotEmpty) ...[
+          const SizedBox(height: 18),
+          SectionHeader(
+            title: 'Unresolved Conflicts (${workspace.unresolvedConflictCount})',
+            subtitle: 'Preserved local & server versions requiring review',
+          ),
+          const SizedBox(height: 8),
+          if (workspace.entityConflicts.isEmpty)
           const Card(
             child: Padding(
               padding: EdgeInsets.all(16),
@@ -290,6 +293,7 @@ class SyncCenterScreen extends StatelessWidget {
               ),
             ),
           ),
+        ],
       ],
     );
   }
@@ -305,23 +309,6 @@ class _SyncCounterChip extends StatelessWidget {
   final String label;
   final int count;
   final Color color;
-
-  static String _friendlyOpLabel(OutboxOperation op) {
-    return switch (op.operationType) {
-      'customer_create' => 'New Customer',
-      'customer_update' => 'Customer Edit',
-      'product_create' => 'New Item',
-      'product_update' => 'Item Edit',
-      'cash_sale' => 'Cash / UPI Bill',
-      'credit_sale' => 'Credit Bill (Khata)',
-      'payment' => 'Payment Received',
-      'stock_addition' => 'Stock Added',
-      'stock_reduction' => 'Stock Reduced',
-      'stock_adjustment' => 'Stock Adjusted',
-      'reversal' => 'Cancelled / Reversed Entry',
-      _ => op.operationType,
-    };
-  }
 
   @override
   Widget build(BuildContext context) {

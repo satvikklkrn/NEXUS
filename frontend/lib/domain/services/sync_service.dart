@@ -221,6 +221,10 @@ class SyncService {
         sales: changes.sales,
         payments: changes.payments,
         stockMovements: changes.stockMovements,
+        suppliers: changes.suppliers,
+        supplierTransactions: changes.supplierTransactions,
+        teamMembers: changes.teamMembers,
+        merchantSettings: changes.merchantSettings,
       );
       final pulledCount = applyResult.appliedCount;
 

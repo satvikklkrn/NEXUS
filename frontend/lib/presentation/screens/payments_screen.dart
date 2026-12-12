@@ -238,11 +238,27 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _method,
+                  isExpanded: true,
                   decoration: const InputDecoration(labelText: 'How was it Paid?'),
                   items: const [
-                    DropdownMenuItem(value: 'upi', child: Text('UPI (GPay / PhonePe / Paytm)')),
-                    DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                    DropdownMenuItem(value: 'other', child: Text('Bank / Other')),
+                    DropdownMenuItem(
+                      value: 'upi',
+                      child: Text(
+                        'UPI (GPay / PhonePe / Paytm)',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    DropdownMenuItem(
+                      value: 'cash',
+                      child: Text('Cash', overflow: TextOverflow.ellipsis),
+                    ),
+                    DropdownMenuItem(
+                      value: 'other',
+                      child: Text(
+                        'Bank / Other',
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _method = v);

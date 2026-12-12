@@ -64,12 +64,25 @@ class AnalyticsSummary(BaseModel):
 
 # --- Phase 05 Operation-Based Outbox Sync Schemas ---
 
-EntityType = Literal["customer", "product", "sale", "payment", "stock_movement", "reversal"]
+EntityType = Literal[
+    "customer",
+    "product",
+    "sale",
+    "payment",
+    "stock_movement",
+    "reversal",
+    "supplier",
+    "supplier_transaction",
+    "team_member",
+    "merchant_settings",
+]
 OperationType = Literal[
     "customer_create",
     "customer_update",
+    "customer_delete",
     "product_create",
     "product_update",
+    "product_delete",
     "credit_sale",
     "cash_sale",
     "payment",
@@ -77,6 +90,15 @@ OperationType = Literal[
     "stock_reduction",
     "stock_adjustment",
     "reversal",
+    "supplier_create",
+    "supplier_update",
+    "supplier_delete",
+    "supplier_purchase",
+    "supplier_payment",
+    "team_create",
+    "team_update",
+    "team_delete",
+    "settings_update",
 ]
 
 
@@ -142,6 +164,10 @@ class RemoteChangesResponse(BaseModel):
     sales: list[dict[str, Any]]
     payments: list[dict[str, Any]]
     stock_movements: list[dict[str, Any]]
+    suppliers: list[dict[str, Any]] = Field(default_factory=list)
+    supplier_transactions: list[dict[str, Any]] = Field(default_factory=list)
+    team_members: list[dict[str, Any]] = Field(default_factory=list)
+    merchant_settings: dict[str, Any] | None = None
     server_time: datetime
     next_cursor: str | None = None
 

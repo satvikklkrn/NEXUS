@@ -37,11 +37,12 @@ class DashboardScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = AppStrings(workspace.settings.languageCode);
+    final isSimple = workspace.isSimpleMode;
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final isOnline = workspace.isNetworkAvailable && workspace.isServerAvailable;
     final pendingSync = workspace.outboxPendingCount + workspace.outboxFailedCount;
     final lowStock = workspace.lowStockProducts;
-    final recentTxs = workspace.allTransactions.take(5).toList();
+    final recentTxs = workspace.allTransactions.take(isSimple ? 3 : 5).toList();
     final reversedIds = workspace.reversedTransactionIds;
     final recentCustomers = workspace.customers.take(4).toList();
     final dueCustomersCount =
@@ -51,13 +52,15 @@ class DashboardScreen extends StatelessWidget {
       MetricKpiCard(
         title: strings.t('todays_sales'),
         value: currency.format(workspace.todaysSales),
-        subtitle: 'Total sales: ${currency.format(workspace.totalSales)}',
+        subtitle: isSimple
+            ? 'Sales today'
+            : 'Total sales: ${currency.format(workspace.totalSales)}',
         icon: Icons.trending_up_rounded,
         accentColor: VyaPoraTheme.accentTeal,
         onTap: onOpenHistory,
       ),
       MetricKpiCard(
-        title: strings.t('money_to_collect'),
+        title: isSimple ? 'You Will Get' : strings.t('money_to_collect'),
         value: currency.format(workspace.totalOutstandingCredit),
         subtitle: dueCustomersCount == 0
             ? 'All customer accounts clear'
@@ -66,41 +69,43 @@ class DashboardScreen extends StatelessWidget {
         accentColor: VyaPoraTheme.warningAmber,
         onTap: onOpenCustomers,
       ),
-      MetricKpiCard(
-        title: strings.t('money_received'),
-        value: currency.format(workspace.totalPaymentsCollected),
-        subtitle: 'Cash & UPI received',
-        icon: Icons.payments_outlined,
-        accentColor: VyaPoraTheme.primaryNavy,
-        onTap: onCollectPayment,
-      ),
-      MetricKpiCard(
-        title: strings.t('items_in_stock'),
-        value: '${workspace.products.length}',
-        subtitle: lowStock.isEmpty
-            ? strings.t('all_stock_ok')
-            : '${lowStock.length} item${lowStock.length == 1 ? '' : 's'} running low',
-        icon: Icons.inventory_2_outlined,
-        accentColor: lowStock.isEmpty
-            ? VyaPoraTheme.successGreen
-            : VyaPoraTheme.dangerRed,
-        onTap: onOpenInventory,
-      ),
+      if (!isSimple) ...[
+        MetricKpiCard(
+          title: strings.t('money_received'),
+          value: currency.format(workspace.totalPaymentsCollected),
+          subtitle: 'Cash & UPI received',
+          icon: Icons.payments_outlined,
+          accentColor: VyaPoraTheme.primaryNavy,
+          onTap: onCollectPayment,
+        ),
+        MetricKpiCard(
+          title: strings.t('items_in_stock'),
+          value: '${workspace.products.length}',
+          subtitle: lowStock.isEmpty
+              ? strings.t('all_stock_ok')
+              : '${lowStock.length} item${lowStock.length == 1 ? '' : 's'} running low',
+          icon: Icons.inventory_2_outlined,
+          accentColor: lowStock.isEmpty
+              ? VyaPoraTheme.successGreen
+              : VyaPoraTheme.dangerRed,
+          onTap: onOpenInventory,
+        ),
+      ],
     ];
 
     final quickActions = [
       _QuickActionTile(
         icon: Icons.point_of_sale_rounded,
-        label: strings.t('create_bill'),
-        subtitle: 'Cash, UPI or Credit bill',
+        label: isSimple ? 'New Bill' : strings.t('create_bill'),
+        subtitle: isSimple ? 'Make a bill' : 'Cash, UPI or Credit bill',
         backgroundColor: VyaPoraTheme.primaryNavy,
         foregroundColor: Colors.white,
         onTap: onNewSale,
       ),
       _QuickActionTile(
         icon: Icons.currency_rupee_rounded,
-        label: strings.t('collect_payment'),
-        subtitle: 'Record money received',
+        label: isSimple ? 'Collect Money' : strings.t('collect_payment'),
+        subtitle: isSimple ? 'Receive payment' : 'Record money received',
         backgroundColor: VyaPoraTheme.accentTeal,
         foregroundColor: Colors.white,
         onTap: onCollectPayment,
@@ -108,7 +113,7 @@ class DashboardScreen extends StatelessWidget {
       _QuickActionTile(
         icon: Icons.person_add_alt_1_rounded,
         label: strings.t('add_customer'),
-        subtitle: 'Start a customer khata',
+        subtitle: isSimple ? 'Add buyer' : 'Start a customer khata',
         backgroundColor: Theme.of(context).cardTheme.color ?? Colors.white,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
         borderColor: VyaPoraTheme.borderGrey,
@@ -116,8 +121,8 @@ class DashboardScreen extends StatelessWidget {
       ),
       _QuickActionTile(
         icon: Icons.add_box_outlined,
-        label: strings.t('add_item'),
-        subtitle: 'Add product & stock',
+        label: isSimple ? 'My Stock' : strings.t('add_item'),
+        subtitle: isSimple ? 'Add or check items' : 'Add product & stock',
         backgroundColor: Theme.of(context).cardTheme.color ?? Colors.white,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
         borderColor: VyaPoraTheme.borderGrey,
@@ -130,64 +135,66 @@ class DashboardScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Store greeting & simple backup/sync status strip
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 12,
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        workspace.settings.businessName,
-                        style: TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w800,
-                          color: Theme.of(context).colorScheme.onSurface,
+          if (!isSimple) ...[
+            // Store greeting & detailed sync status strip (Advanced Mode)
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Wrap(
+                  spacing: 12,
+                  runSpacing: 12,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          workspace.settings.businessName,
+                          style: TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        pendingSync > 0
-                            ? '$pendingSync ${strings.t('waiting_to_sync')} • ${isOnline ? strings.t('backed_up_online') : strings.t('saved_offline')}'
-                            : (isOnline
-                                ? strings.t('backed_up_online')
-                                : strings.t('saved_offline')),
-                        style: const TextStyle(
-                          fontSize: 13,
-                          color: VyaPoraTheme.textMuted,
+                        const SizedBox(height: 2),
+                        Text(
+                          pendingSync > 0
+                              ? '$pendingSync ${strings.t('waiting_to_sync')} • ${isOnline ? strings.t('backed_up_online') : strings.t('saved_offline')}'
+                              : (isOnline
+                                  ? strings.t('backed_up_online')
+                                  : strings.t('saved_offline')),
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: VyaPoraTheme.textMuted,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      SyncStatusBadge(
-                        isOnline: isOnline,
-                        isSyncing: workspace.isSyncing,
-                        pendingCount: pendingSync,
-                        conflictCount: workspace.unresolvedConflictCount,
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: onOpenSync,
-                        icon: const Icon(Icons.sync, size: 17),
-                        label: Text(strings.t('sync_center')),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        SyncStatusBadge(
+                          isOnline: isOnline,
+                          isSyncing: workspace.isSyncing,
+                          pendingCount: pendingSync,
+                          conflictCount: workspace.unresolvedConflictCount,
+                        ),
+                        OutlinedButton.icon(
+                          onPressed: onOpenSync,
+                          icon: const Icon(Icons.sync, size: 17),
+                          label: Text(strings.t('sync_center')),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 18),
+            const SizedBox(height: 18),
+          ],
 
           // Quick Actions — large, easy-to-tap merchant buttons
           SectionHeader(
@@ -217,9 +224,11 @@ class DashboardScreen extends StatelessWidget {
           // KPI Overview Grid
           LayoutBuilder(
             builder: (context, constraints) {
-              final cols = constraints.maxWidth >= 1020 ? 4 : 2;
+              final cols = isSimple
+                  ? (constraints.maxWidth >= 700 ? 2 : 2)
+                  : (constraints.maxWidth >= 1020 ? 4 : 2);
               final ratio = constraints.maxWidth >= 1020
-                  ? 1.65
+                  ? (isSimple ? 2.8 : 1.65)
                   : constraints.maxWidth >= 600
                       ? 1.9
                       : 1.18;
@@ -276,47 +285,59 @@ class DashboardScreen extends StatelessWidget {
             const SizedBox(height: 18),
           ],
 
-          // Analytics chart + Recent Customers
-          if (isDesktop)
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: CashflowChart(
-                    sales: workspace.totalSales,
-                    expenses: workspace.totalExpenses,
-                    creditOutstanding: workspace.totalOutstandingCredit,
+          // Analytics chart + Recent Customers (Advanced Mode)
+          if (!isSimple) ...[
+            if (isDesktop)
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: CashflowChart(
+                      sales: workspace.totalSales,
+                      expenses: workspace.totalExpenses,
+                      creditOutstanding: workspace.totalOutstandingCredit,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  flex: 2,
-                  child: _RecentCustomersCard(
-                    customers: recentCustomers,
-                    currency: currency,
-                    onViewAll: onOpenCustomers,
+                  const SizedBox(width: 16),
+                  Expanded(
+                    flex: 2,
+                    child: _RecentCustomersCard(
+                      customers: recentCustomers,
+                      currency: currency,
+                      onViewAll: onOpenCustomers,
+                    ),
                   ),
-                ),
-              ],
-            )
-          else ...[
-            CashflowChart(
-              sales: workspace.totalSales,
-              expenses: workspace.totalExpenses,
-              creditOutstanding: workspace.totalOutstandingCredit,
-            ),
-            const SizedBox(height: 16),
-            _RecentCustomersCard(
-              customers: recentCustomers,
-              currency: currency,
-              onViewAll: onOpenCustomers,
-            ),
+                ],
+              )
+            else ...[
+              CashflowChart(
+                sales: workspace.totalSales,
+                expenses: workspace.totalExpenses,
+                creditOutstanding: workspace.totalOutstandingCredit,
+              ),
+              const SizedBox(height: 16),
+              _RecentCustomersCard(
+                customers: recentCustomers,
+                currency: currency,
+                onViewAll: onOpenCustomers,
+              ),
+            ],
+            const SizedBox(height: 18),
           ],
-          const SizedBox(height: 18),
 
           // Recent Activity Table / List
-          Card(
+          if (isSimple)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                onPressed: onOpenHistory,
+                icon: const Icon(Icons.receipt_long_outlined, size: 18),
+                label: const Text('See Past Bills & Payments'),
+              ),
+            )
+          else
+            Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(

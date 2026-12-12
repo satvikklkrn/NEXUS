@@ -127,6 +127,7 @@ class WorkspaceController extends ChangeNotifier {
   bool _isNetworkAvailable = true;
   bool _isServerAvailable = false;
   bool _isSyncing = false;
+  bool _pendingAutoSync = false;
   String _syncProgressMessage = 'Ready';
   DashboardSummary _summary = const DashboardSummary(
     todaysSales: 0,
@@ -270,12 +271,20 @@ class WorkspaceController extends ChangeNotifier {
           _isServerAvailable = false;
           _syncProgressMessage = 'Internet unavailable.';
           notifyListeners();
-        } else if (wasOffline && _settings.autoSyncOnReconnect) {
+        } else if (wasOffline &&
+            _settings.autoSyncOnReconnect &&
+            !_isDemoMode) {
           syncNow();
         } else {
           notifyListeners();
         }
       });
+
+      if (_isNetworkAvailable &&
+          _settings.autoSyncOnReconnect &&
+          !_isDemoMode) {
+        unawaited(syncNow());
+      }
     } catch (e) {
       _lastError = e.toString();
     } finally {
@@ -301,8 +310,31 @@ class WorkspaceController extends ChangeNotifier {
     notifyListeners();
   }
 
+  void _scheduleAutoSync() {
+    if (!_initialized || _isDemoMode) return;
+    if (!_isNetworkAvailable || !_settings.autoSyncOnReconnect) return;
+    if (_isSyncing) {
+      _pendingAutoSync = true;
+      return;
+    }
+    unawaited(syncNow());
+  }
+
+  Future<void> _refreshAndAutoSync() async {
+    await refreshAll();
+    _scheduleAutoSync();
+  }
+
   Future<void> syncNow() async {
-    if (_isSyncing) return;
+    if (_isSyncing) {
+      _pendingAutoSync = true;
+      return;
+    }
+    if (_isDemoMode) {
+      _syncProgressMessage = 'Demo mode: sync paused to protect real store.';
+      notifyListeners();
+      return;
+    }
     final conn = await _connectivity.checkConnectivity();
     _isNetworkAvailable = !conn.contains(ConnectivityResult.none);
     if (!_isNetworkAvailable) {
@@ -316,17 +348,29 @@ class WorkspaceController extends ChangeNotifier {
     _syncProgressMessage = 'Starting synchronization...';
     notifyListeners();
 
-    final result = await syncService.synchronize(
-      onProgress: (msg) {
-        _syncProgressMessage = msg;
-        notifyListeners();
-      },
-    );
+    try {
+      final result = await syncService.synchronize(
+        onProgress: (msg) {
+          _syncProgressMessage = msg;
+          notifyListeners();
+        },
+      );
 
-    _isServerAvailable = result.serverAvailable;
-    _syncProgressMessage = result.message;
-    _isSyncing = false;
-    await refreshAll();
+      _isServerAvailable = result.serverAvailable;
+      _syncProgressMessage = result.message;
+    } finally {
+      _isSyncing = false;
+      await refreshAll();
+      if (_pendingAutoSync &&
+          _isNetworkAvailable &&
+          _settings.autoSyncOnReconnect &&
+          !_isDemoMode) {
+        _pendingAutoSync = false;
+        unawaited(syncNow());
+      } else {
+        _pendingAutoSync = false;
+      }
+    }
   }
 
   Future<void> resolveEntityConflict(
@@ -376,7 +420,7 @@ class WorkspaceController extends ChangeNotifier {
         notes: notes,
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -405,7 +449,7 @@ class WorkspaceController extends ChangeNotifier {
         ),
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -428,12 +472,12 @@ class WorkspaceController extends ChangeNotifier {
       openingPayable: openingPayable,
       notes: notes,
     );
-    await refreshAll();
+    await _refreshAndAutoSync();
   }
 
   Future<void> updateSupplier(Supplier supplier) async {
     await database.suppliers.update(supplier);
-    await refreshAll();
+    await _refreshAndAutoSync();
   }
 
   Future<void> recordSupplierPurchase({
@@ -448,7 +492,7 @@ class WorkspaceController extends ChangeNotifier {
       paymentMethod: paymentMethod,
       notes: notes,
     );
-    await refreshAll();
+    await _refreshAndAutoSync();
   }
 
   Future<void> recordSupplierPayment({
@@ -463,7 +507,7 @@ class WorkspaceController extends ChangeNotifier {
       paymentMethod: paymentMethod,
       notes: notes,
     );
-    await refreshAll();
+    await _refreshAndAutoSync();
   }
 
   // --- Multi Device / Team ---
@@ -485,7 +529,7 @@ class WorkspaceController extends ChangeNotifier {
       canManageFinance: canManageFinance,
       canManageSettings: canManageSettings,
     );
-    await refreshAll();
+    await _refreshAndAutoSync();
   }
 
   Future<void> updateTeamPermissions({
@@ -500,19 +544,29 @@ class WorkspaceController extends ChangeNotifier {
       canManageFinance: canManageFinance,
       canManageSettings: canManageSettings,
     );
-    await refreshAll();
+    await _refreshAndAutoSync();
   }
 
   Future<void> revokeTeamAccess(String memberId) async {
     await database.team.revokeAccess(memberId);
-    await refreshAll();
+    await _refreshAndAutoSync();
+  }
+
+  Future<void> deleteSupplier(String id) async {
+    await database.suppliers.delete(id);
+    await _refreshAndAutoSync();
+  }
+
+  Future<void> deleteTeamMember(String memberId) async {
+    await database.team.deleteMember(memberId);
+    await _refreshAndAutoSync();
   }
 
   Future<void> deleteCustomer(String id) async {
     try {
       await database.customers.delete(id);
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -543,7 +597,7 @@ class WorkspaceController extends ChangeNotifier {
         unit: unit,
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -574,7 +628,7 @@ class WorkspaceController extends ChangeNotifier {
         ),
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -586,7 +640,7 @@ class WorkspaceController extends ChangeNotifier {
     try {
       await database.inventory.delete(id);
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -606,7 +660,7 @@ class WorkspaceController extends ChangeNotifier {
         reason: reason,
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -633,7 +687,7 @@ class WorkspaceController extends ChangeNotifier {
         submissionId: submissionId,
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -657,7 +711,7 @@ class WorkspaceController extends ChangeNotifier {
         submissionId: submissionId,
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -675,7 +729,7 @@ class WorkspaceController extends ChangeNotifier {
         reason: reason,
       );
       _lastError = null;
-      await refreshAll();
+      await _refreshAndAutoSync();
     } catch (e) {
       _lastError = e.toString();
       notifyListeners();
@@ -685,7 +739,14 @@ class WorkspaceController extends ChangeNotifier {
 
   Future<void> updateSettings(MerchantSettings updated) async {
     await database.settings.save(updated);
-    await refreshAll();
+    await _refreshAndAutoSync();
+  }
+
+  bool get isAdvancedMode => _settings.isAdvancedMode;
+  bool get isSimpleMode => !_settings.isAdvancedMode;
+
+  Future<void> setAdvancedMode(bool advanced) async {
+    await updateSettings(_settings.copyWith(isAdvancedMode: advanced));
   }
 
   @override

@@ -265,36 +265,60 @@ class _AccountScreenState extends State<AccountScreen> {
   Future<void> _downloadJsonBackup() async {
     final backup = BackupService(widget.workspace.database);
     try {
-      await backup.shareJsonBackup();
+      final fileName = await backup.shareJsonBackup();
+      await widget.workspace.refreshAll();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('JSON backup generated successfully.')),
+        SnackBar(content: Text('Backup created: $fileName')),
       );
     } catch (_) {
-      final json = await backup.buildJsonBackup();
-      await Clipboard.setData(ClipboardData(text: json));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('JSON backup copied to clipboard.')),
-      );
+      try {
+        final json = await backup.buildJsonBackup();
+        await Clipboard.setData(ClipboardData(text: json));
+        await backup.recordBackupTimestamp();
+        await widget.workspace.refreshAll();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Share unavailable; JSON backup copied to clipboard.'),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not create backup: $e')),
+        );
+      }
     }
   }
 
   Future<void> _downloadCsvBackup() async {
     final backup = BackupService(widget.workspace.database);
     try {
-      await backup.shareCsvBackup();
+      final fileName = await backup.shareCsvBackup();
+      await widget.workspace.refreshAll();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('CSV backup generated successfully.')),
+        SnackBar(content: Text('CSV exported: $fileName')),
       );
     } catch (_) {
-      final csv = await backup.buildCsvBackup();
-      await Clipboard.setData(ClipboardData(text: csv));
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('CSV backup copied to clipboard.')),
-      );
+      try {
+        final csv = await backup.buildCsvBackup();
+        await Clipboard.setData(ClipboardData(text: csv));
+        await backup.recordBackupTimestamp();
+        await widget.workspace.refreshAll();
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Share unavailable; CSV backup copied to clipboard.'),
+          ),
+        );
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not export CSV: $e')),
+        );
+      }
     }
   }
 
@@ -306,13 +330,26 @@ class _AccountScreenState extends State<AccountScreen> {
         withData: true,
       );
       if (picked == null || picked.files.isEmpty) return;
-      final bytes = picked.files.first.bytes;
+      final file = picked.files.first;
+      final bytes = file.bytes;
       if (bytes == null) {
         throw Exception('Unable to read selected backup file.');
       }
       final content = utf8.decode(bytes);
-      final result =
-          await BackupService(widget.workspace.database).restoreFromJson(content);
+      final backupService = BackupService(widget.workspace.database);
+      final validated = backupService.validateAndParseBackup(content);
+      if (!mounted) return;
+
+      final replaceExisting = await _confirmRestoreDialog(
+        fileName: file.name,
+        preview: validated.preview,
+      );
+      if (replaceExisting == null) return;
+
+      final result = await backupService.restoreFromValidated(
+        validated,
+        replaceExisting: replaceExisting,
+      );
       await widget.workspace.refreshAll();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -320,7 +357,9 @@ class _AccountScreenState extends State<AccountScreen> {
           content: Text(
             'Restored ${result.customersRestored} customer(s), '
             '${result.suppliersRestored} supplier(s), '
-            '${result.productsRestored} product(s).',
+            '${result.productsRestored} product(s), '
+            '${result.transactionsRestored} transaction(s)'
+            '${result.skippedDuplicates > 0 ? ' (${result.skippedDuplicates} existing skipped)' : ''}.',
           ),
         ),
       );
@@ -330,6 +369,98 @@ class _AccountScreenState extends State<AccountScreen> {
         SnackBar(content: Text('Restore failed: $e')),
       );
     }
+  }
+
+  Future<bool?> _confirmRestoreDialog({
+    required String fileName,
+    required BackupPreview preview,
+  }) {
+    var replaceExisting = false;
+    final exportedLabel = preview.exportedAt != null
+        ? DateFormat.yMMMd().add_jm().format(preview.exportedAt!)
+        : 'Unknown date';
+
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Preview & Restore Backup'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'File: $fileName',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Shop: ${preview.businessName} • Saved: $exportedLabel (v${preview.backupVersion})',
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    color: VyaPoraTheme.textMuted,
+                  ),
+                ),
+                const Divider(height: 20),
+                Text('• Customers: ${preview.customersCount}'),
+                Text('• Suppliers: ${preview.suppliersCount} (${preview.supplierTransactionsCount} entries)'),
+                Text('• Inventory Products: ${preview.productsCount}'),
+                Text('• Bills, Payments & Stock: ${preview.transactionsCount}'),
+                Text('• Audit History: ${preview.historyCount}'),
+                const SizedBox(height: 14),
+                const Text(
+                  'How should we restore this backup?',
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+                ),
+                const SizedBox(height: 6),
+                RadioListTile<bool>(
+                  value: false,
+                  groupValue: replaceExisting,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Add missing records only (Recommended)'),
+                  subtitle: const Text('Keeps all your current shop data untouched.'),
+                  onChanged: (v) => setDialogState(() => replaceExisting = v!),
+                ),
+                RadioListTile<bool>(
+                  value: true,
+                  groupValue: replaceExisting,
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                  title: const Text('Replace existing shop data'),
+                  subtitle: const Text('Clears current local records and restores this backup.'),
+                  onChanged: (v) => setDialogState(() => replaceExisting = v!),
+                ),
+                if (replaceExisting)
+                  Container(
+                    margin: const EdgeInsets.only(top: 8),
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: VyaPoraTheme.warningAmber.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Warning: Replacing will remove your current local customers, products, bills, and payments before loading this file.',
+                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(null),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(ctx).pop(replaceExisting),
+              child: Text(replaceExisting ? 'Replace & Restore' : 'Restore Now'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -549,13 +680,18 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildBackupView() {
+    final lastBackup = widget.workspace.settings.lastBackupAt;
+    final lastBackupLabel = lastBackup != null
+        ? DateFormat.yMMMd().add_jm().format(lastBackup.toLocal())
+        : 'No backup created yet';
+
     return ListView(
       padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
       children: [
         const SectionHeader(
-          title: 'Business Data Backup & Restore',
+          title: 'Shop Data Backup & Restore',
           subtitle:
-              'Export Customers, Suppliers, Inventory, Sales, Payments, Stock Movements & History',
+              'Save a full copy of your shop records or restore them safely on Android & Web',
         ),
         const SizedBox(height: 16),
         Card(
@@ -564,13 +700,34 @@ class _AccountScreenState extends State<AccountScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                Row(
+                  children: [
+                    const Icon(
+                      Icons.history_rounded,
+                      size: 18,
+                      color: VyaPoraTheme.accentTeal,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Last Backup Date: $lastBackupLabel',
+                        style: const TextStyle(fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
                 Text(
-                  'Records included: ${widget.workspace.customers.length} customers, '
+                  'Backup File Information (v${BackupService.currentBackupVersion}): '
+                  '${widget.workspace.customers.length} customers, '
                   '${widget.workspace.suppliers.length} suppliers, '
                   '${widget.workspace.products.length} products, '
-                  '${widget.workspace.localTransactions.length} transactions, '
-                  '${widget.workspace.historyEntries.length} audit entries.',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  '${widget.workspace.localTransactions.length} bills/payments/stock entries, '
+                  '${widget.workspace.historyEntries.length} audit records & shop settings.',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: VyaPoraTheme.textMuted,
+                  ),
                 ),
                 const SizedBox(height: 16),
                 Wrap(
@@ -579,18 +736,18 @@ class _AccountScreenState extends State<AccountScreen> {
                   children: [
                     FilledButton.icon(
                       onPressed: _downloadJsonBackup,
-                      icon: const Icon(Icons.data_object_rounded, size: 18),
-                      label: const Text('Download JSON Backup'),
+                      icon: const Icon(Icons.backup_rounded, size: 18),
+                      label: const Text('Create Backup (.json)'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _downloadCsvBackup,
                       icon: const Icon(Icons.table_chart_outlined, size: 18),
-                      label: const Text('Download CSV Export'),
+                      label: const Text('Export CSV (Excel)'),
                     ),
                     OutlinedButton.icon(
                       onPressed: _restoreBackup,
                       icon: const Icon(Icons.restore_rounded, size: 18),
-                      label: const Text('Restore from JSON Backup'),
+                      label: const Text('Restore Backup'),
                     ),
                   ],
                 ),

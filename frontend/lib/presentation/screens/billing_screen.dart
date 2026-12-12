@@ -503,23 +503,33 @@ class _SummaryRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          label,
-          style: TextStyle(
-            color: bold
-                ? Theme.of(context).colorScheme.onSurface
-                : VyaPoraTheme.textMuted,
-            fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+        Expanded(
+          child: Text(
+            label,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: bold
+                  ? Theme.of(context).colorScheme.onSurface
+                  : VyaPoraTheme.textMuted,
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            ),
           ),
         ),
-        Text(
-          value,
-          style: TextStyle(
-            fontSize: bold ? 17 : 14,
-            fontWeight: bold || highlight ? FontWeight.w800 : FontWeight.w600,
-            color: highlight
-                ? VyaPoraTheme.warningAmber
-                : Theme.of(context).colorScheme.onSurface,
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            value,
+            textAlign: TextAlign.end,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: bold ? 17 : 14,
+              fontWeight: bold || highlight ? FontWeight.w800 : FontWeight.w600,
+              color: highlight
+                  ? VyaPoraTheme.warningAmber
+                  : Theme.of(context).colorScheme.onSurface,
+            ),
           ),
         ),
       ],

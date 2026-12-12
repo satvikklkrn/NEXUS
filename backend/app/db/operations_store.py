@@ -86,6 +86,7 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
                     outstanding_balance REAL NOT NULL DEFAULT 0,
                     notes TEXT NOT NULL DEFAULT '',
                     version INTEGER NOT NULL DEFAULT 1,
+                    deleted_at TEXT NULL,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -101,7 +102,59 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
                     low_stock_threshold INTEGER NOT NULL DEFAULT 5,
                     unit TEXT NOT NULL DEFAULT 'unit',
                     version INTEGER NOT NULL DEFAULT 1,
+                    deleted_at TEXT NULL,
                     created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS suppliers (
+                    id TEXT PRIMARY KEY,
+                    merchant_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    address TEXT NOT NULL DEFAULT '',
+                    total_purchases REAL NOT NULL DEFAULT 0,
+                    total_paid REAL NOT NULL DEFAULT 0,
+                    payable_balance REAL NOT NULL DEFAULT 0,
+                    notes TEXT NOT NULL DEFAULT '',
+                    version INTEGER NOT NULL DEFAULT 1,
+                    deleted_at TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS supplier_transactions (
+                    id TEXT PRIMARY KEY,
+                    merchant_id TEXT NOT NULL,
+                    operation_id TEXT NOT NULL,
+                    supplier_id TEXT NOT NULL,
+                    supplier_name TEXT NOT NULL DEFAULT '',
+                    tx_type TEXT NOT NULL,
+                    amount REAL NOT NULL,
+                    payment_method TEXT NOT NULL,
+                    notes TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE (merchant_id, operation_id)
+                );
+                CREATE TABLE IF NOT EXISTS team_members (
+                    id TEXT PRIMARY KEY,
+                    merchant_id TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    phone TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    relationship TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'active',
+                    device_name TEXT NOT NULL DEFAULT 'Authorized Device',
+                    can_manage_finance INTEGER NOT NULL DEFAULT 0,
+                    can_manage_settings INTEGER NOT NULL DEFAULT 0,
+                    last_sync_at TEXT NOT NULL,
+                    version INTEGER NOT NULL DEFAULT 1,
+                    deleted_at TEXT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS merchant_settings (
+                    merchant_id TEXT PRIMARY KEY,
+                    settings_json TEXT NOT NULL,
+                    version INTEGER NOT NULL DEFAULT 1,
                     updated_at TEXT NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS sales (
@@ -193,6 +246,15 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
                 );
                 """
             )
+            for table in ("customers", "products"):
+                cols = {
+                    r["name"]
+                    for r in conn.execute(f"PRAGMA table_info({table})").fetchall()
+                }
+                if "deleted_at" not in cols:
+                    conn.execute(
+                        f"ALTER TABLE {table} ADD COLUMN deleted_at TEXT NULL"
+                    )
 
     def _record_ack(
         self,
@@ -722,6 +784,371 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
             )
             return self._record_ack(conn, merchant_id, op, "accepted", now)
 
+        if op.operation_type == "customer_delete":
+            row = conn.execute(
+                "SELECT * FROM customers WHERE id = ? AND merchant_id = ?",
+                (op.entity_id, merchant_id),
+            ).fetchone()
+            if row is not None and row["deleted_at"] is None:
+                base_version = int(p.get("base_version", row["version"]))
+                server_version = int(row["version"])
+                if base_version > 0 and base_version != server_version:
+                    conflict_id = str(uuid.uuid4())
+                    conn.execute(
+                        """
+                        INSERT INTO conflict_records (
+                            id, merchant_id, entity_id, entity_type, conflicting_field,
+                            local_version, server_version, device_id,
+                            local_payload_json, server_payload_json,
+                            resolution_status, created_at
+                        ) VALUES (?, ?, ?, 'customer', 'delete', ?, ?, ?, ?, ?, 'unresolved', ?)
+                        """,
+                        (
+                            conflict_id,
+                            merchant_id,
+                            op.entity_id,
+                            base_version,
+                            server_version,
+                            op.device_id,
+                            json.dumps(p),
+                            json.dumps(dict(row)),
+                            now.isoformat(),
+                        ),
+                    )
+                    return self._record_ack(
+                        conn,
+                        merchant_id,
+                        op,
+                        "conflict",
+                        now,
+                        server_version=server_version,
+                        detail="Customer edited on another device before deletion",
+                        conflict_id=conflict_id,
+                    )
+                conn.execute(
+                    """
+                    UPDATE customers
+                    SET deleted_at = ?, version = version + 1, updated_at = ?
+                    WHERE id = ? AND merchant_id = ?
+                    """,
+                    (now.isoformat(), now.isoformat(), op.entity_id, merchant_id),
+                )
+            return self._record_ack(conn, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "product_delete":
+            row = conn.execute(
+                "SELECT * FROM products WHERE id = ? AND merchant_id = ?",
+                (op.entity_id, merchant_id),
+            ).fetchone()
+            if row is not None and row["deleted_at"] is None:
+                base_version = int(p.get("base_version", row["version"]))
+                server_version = int(row["version"])
+                if base_version > 0 and base_version != server_version:
+                    conflict_id = str(uuid.uuid4())
+                    conn.execute(
+                        """
+                        INSERT INTO conflict_records (
+                            id, merchant_id, entity_id, entity_type, conflicting_field,
+                            local_version, server_version, device_id,
+                            local_payload_json, server_payload_json,
+                            resolution_status, created_at
+                        ) VALUES (?, ?, ?, 'product', 'delete', ?, ?, ?, ?, ?, 'unresolved', ?)
+                        """,
+                        (
+                            conflict_id,
+                            merchant_id,
+                            op.entity_id,
+                            base_version,
+                            server_version,
+                            op.device_id,
+                            json.dumps(p),
+                            json.dumps(dict(row)),
+                            now.isoformat(),
+                        ),
+                    )
+                    return self._record_ack(
+                        conn,
+                        merchant_id,
+                        op,
+                        "conflict",
+                        now,
+                        server_version=server_version,
+                        detail="Product edited on another device before deletion",
+                        conflict_id=conflict_id,
+                    )
+                conn.execute(
+                    """
+                    UPDATE products
+                    SET deleted_at = ?, version = version + 1, updated_at = ?
+                    WHERE id = ? AND merchant_id = ?
+                    """,
+                    (now.isoformat(), now.isoformat(), op.entity_id, merchant_id),
+                )
+            return self._record_ack(conn, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "supplier_create":
+            opening = float(_money(p.get("opening_payable", 0.0)))
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO suppliers (
+                    id, merchant_id, name, phone, address,
+                    total_purchases, total_paid, payable_balance, notes,
+                    version, deleted_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, 1, NULL, ?, ?)
+                """,
+                (
+                    op.entity_id,
+                    merchant_id,
+                    str(p.get("name", "")).strip(),
+                    str(p.get("phone", "")).strip(),
+                    str(p.get("address", "")).strip(),
+                    opening,
+                    opening,
+                    str(p.get("notes", "")).strip(),
+                    op.client_timestamp.isoformat(),
+                    now.isoformat(),
+                ),
+            )
+            return self._record_ack(conn, merchant_id, op, "accepted", now, server_version=1)
+
+        if op.operation_type == "supplier_update":
+            row = conn.execute(
+                "SELECT * FROM suppliers WHERE id = ? AND merchant_id = ?",
+                (op.entity_id, merchant_id),
+            ).fetchone()
+            if row is None:
+                return self._record_ack(
+                    conn, merchant_id, op, "rejected", now, detail="Supplier not found"
+                )
+            base_version = int(p.get("base_version", 1))
+            server_version = int(row["version"])
+            if base_version != server_version:
+                conflict_id = str(uuid.uuid4())
+                conn.execute(
+                    """
+                    INSERT INTO conflict_records (
+                        id, merchant_id, entity_id, entity_type, conflicting_field,
+                        local_version, server_version, device_id,
+                        local_payload_json, server_payload_json,
+                        resolution_status, created_at
+                    ) VALUES (?, ?, ?, 'supplier', 'profile', ?, ?, ?, ?, ?, 'unresolved', ?)
+                    """,
+                    (
+                        conflict_id,
+                        merchant_id,
+                        op.entity_id,
+                        base_version,
+                        server_version,
+                        op.device_id,
+                        json.dumps(p),
+                        json.dumps(dict(row)),
+                        now.isoformat(),
+                    ),
+                )
+                return self._record_ack(
+                    conn,
+                    merchant_id,
+                    op,
+                    "conflict",
+                    now,
+                    server_version=server_version,
+                    detail="Supplier conflict detected",
+                    conflict_id=conflict_id,
+                )
+            new_version = server_version + 1
+            conn.execute(
+                """
+                UPDATE suppliers
+                SET name = ?, phone = ?, address = ?, notes = ?,
+                    version = ?, updated_at = ?
+                WHERE id = ? AND merchant_id = ?
+                """,
+                (
+                    str(p.get("name", row["name"])).strip(),
+                    str(p.get("phone", row["phone"])).strip(),
+                    str(p.get("address", row["address"])).strip(),
+                    str(p.get("notes", row["notes"])).strip(),
+                    new_version,
+                    now.isoformat(),
+                    op.entity_id,
+                    merchant_id,
+                ),
+            )
+            return self._record_ack(conn, merchant_id, op, "accepted", now, server_version=new_version)
+
+        if op.operation_type == "supplier_delete":
+            row = conn.execute(
+                "SELECT * FROM suppliers WHERE id = ? AND merchant_id = ?",
+                (op.entity_id, merchant_id),
+            ).fetchone()
+            if row is not None and row["deleted_at"] is None:
+                conn.execute(
+                    """
+                    UPDATE suppliers
+                    SET deleted_at = ?, version = version + 1, updated_at = ?
+                    WHERE id = ? AND merchant_id = ?
+                    """,
+                    (now.isoformat(), now.isoformat(), op.entity_id, merchant_id),
+                )
+            return self._record_ack(conn, merchant_id, op, "accepted", now)
+
+        if op.operation_type in ("supplier_purchase", "supplier_payment"):
+            supplier_id = str(p.get("supplier_id", ""))
+            sup = conn.execute(
+                "SELECT * FROM suppliers WHERE id = ? AND merchant_id = ?",
+                (supplier_id, merchant_id),
+            ).fetchone()
+            if sup is None:
+                return self._record_ack(
+                    conn, merchant_id, op, "rejected", now, detail="Supplier not found"
+                )
+            amount = _money(p.get("amount", 0))
+            if amount <= 0:
+                return self._record_ack(
+                    conn, merchant_id, op, "rejected", now, detail="Amount must be > 0"
+                )
+            tx_type = "purchase" if op.operation_type == "supplier_purchase" else "payment"
+            if tx_type == "payment" and float(amount) > float(sup["payable_balance"]) + 1e-6:
+                return self._record_ack(
+                    conn,
+                    merchant_id,
+                    op,
+                    "rejected",
+                    now,
+                    detail="Payment exceeds supplier payable balance",
+                )
+            conn.execute(
+                """
+                INSERT INTO supplier_transactions (
+                    id, merchant_id, operation_id, supplier_id, supplier_name,
+                    tx_type, amount, payment_method, notes, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    op.entity_id,
+                    merchant_id,
+                    op.operation_id,
+                    supplier_id,
+                    str(sup["name"]),
+                    tx_type,
+                    float(amount),
+                    str(p.get("payment_method", "cash")),
+                    str(p.get("notes", "")),
+                    now.isoformat(),
+                ),
+            )
+            if tx_type == "purchase":
+                new_purchases = float(_money(sup["total_purchases"]) + amount)
+                new_paid = float(_money(sup["total_paid"]))
+            else:
+                new_purchases = float(_money(sup["total_purchases"]))
+                new_paid = float(_money(sup["total_paid"]) + amount)
+            new_payable = max(0.0, float(_money(new_purchases - new_paid)))
+            conn.execute(
+                """
+                UPDATE suppliers
+                SET total_purchases = ?, total_paid = ?, payable_balance = ?,
+                    version = version + 1, updated_at = ?
+                WHERE id = ? AND merchant_id = ?
+                """,
+                (new_purchases, new_paid, new_payable, now.isoformat(), supplier_id, merchant_id),
+            )
+            return self._record_ack(conn, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "team_create":
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO team_members (
+                    id, merchant_id, name, phone, role, relationship, status,
+                    device_name, can_manage_finance, can_manage_settings,
+                    last_sync_at, version, deleted_at, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, NULL, ?, ?)
+                """,
+                (
+                    op.entity_id,
+                    merchant_id,
+                    str(p.get("name", "")).strip(),
+                    str(p.get("phone", "")).strip(),
+                    str(p.get("role", "Staff")).strip(),
+                    str(p.get("relationship", "Staff")).strip(),
+                    str(p.get("status", "active")).strip(),
+                    str(p.get("device_name", "Authorized Device")).strip(),
+                    1 if p.get("can_manage_finance") else 0,
+                    1 if p.get("can_manage_settings") else 0,
+                    str(p.get("last_sync_at", op.client_timestamp.isoformat())),
+                    op.client_timestamp.isoformat(),
+                    now.isoformat(),
+                ),
+            )
+            return self._record_ack(conn, merchant_id, op, "accepted", now, server_version=1)
+
+        if op.operation_type == "team_update":
+            row = conn.execute(
+                "SELECT * FROM team_members WHERE id = ? AND merchant_id = ?",
+                (op.entity_id, merchant_id),
+            ).fetchone()
+            if row is None:
+                return self._record_ack(
+                    conn, merchant_id, op, "rejected", now, detail="Team member not found"
+                )
+            new_version = int(row["version"]) + 1
+            conn.execute(
+                """
+                UPDATE team_members
+                SET role = ?, status = ?, can_manage_finance = ?,
+                    can_manage_settings = ?, version = ?, updated_at = ?
+                WHERE id = ? AND merchant_id = ?
+                """,
+                (
+                    str(p.get("role", row["role"])),
+                    str(p.get("status", row["status"])),
+                    1 if p.get("can_manage_finance", row["can_manage_finance"]) else 0,
+                    1 if p.get("can_manage_settings", row["can_manage_settings"]) else 0,
+                    new_version,
+                    now.isoformat(),
+                    op.entity_id,
+                    merchant_id,
+                ),
+            )
+            return self._record_ack(conn, merchant_id, op, "accepted", now, server_version=new_version)
+
+        if op.operation_type == "team_delete":
+            row = conn.execute(
+                "SELECT * FROM team_members WHERE id = ? AND merchant_id = ?",
+                (op.entity_id, merchant_id),
+            ).fetchone()
+            if row is not None and row["deleted_at"] is None:
+                conn.execute(
+                    """
+                    UPDATE team_members
+                    SET deleted_at = ?, status = 'deleted', version = version + 1, updated_at = ?
+                    WHERE id = ? AND merchant_id = ?
+                    """,
+                    (now.isoformat(), now.isoformat(), op.entity_id, merchant_id),
+                )
+            return self._record_ack(conn, merchant_id, op, "accepted", now)
+
+        if op.operation_type == "settings_update":
+            existing = conn.execute(
+                "SELECT * FROM merchant_settings WHERE merchant_id = ?",
+                (merchant_id,),
+            ).fetchone()
+            next_version = (int(existing["version"]) + 1) if existing else 1
+            settings_payload = dict(p.get("settings") or p)
+            settings_payload["updated_at"] = now.isoformat()
+            conn.execute(
+                """
+                INSERT INTO merchant_settings (merchant_id, settings_json, version, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(merchant_id) DO UPDATE SET
+                    settings_json = excluded.settings_json,
+                    version = excluded.version,
+                    updated_at = excluded.updated_at
+                """,
+                (merchant_id, json.dumps(settings_payload), next_version, now.isoformat()),
+            )
+            return self._record_ack(conn, merchant_id, op, "accepted", now, server_version=next_version)
+
         raise ValueError(f"Unsupported operation_type: {op.operation_type}")
 
     def get_changes(
@@ -766,6 +1193,31 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
                         (merchant_id, cursor_iso, limit),
                     ).fetchall()
                 ]
+                suppliers = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM suppliers WHERE merchant_id = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                        (merchant_id, cursor_iso, limit),
+                    ).fetchall()
+                ]
+                supplier_transactions = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM supplier_transactions WHERE merchant_id = ? AND created_at > ? ORDER BY created_at ASC LIMIT ?",
+                        (merchant_id, cursor_iso, limit),
+                    ).fetchall()
+                ]
+                team_members = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM team_members WHERE merchant_id = ? AND updated_at > ? ORDER BY updated_at ASC LIMIT ?",
+                        (merchant_id, cursor_iso, limit),
+                    ).fetchall()
+                ]
+                s_row = conn.execute(
+                    "SELECT * FROM merchant_settings WHERE merchant_id = ? AND updated_at > ?",
+                    (merchant_id, cursor_iso),
+                ).fetchone()
             else:
                 customers = [
                     dict(r)
@@ -802,6 +1254,37 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
                         (merchant_id, limit),
                     ).fetchall()
                 ]
+                suppliers = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM suppliers WHERE merchant_id = ? ORDER BY updated_at ASC LIMIT ?",
+                        (merchant_id, limit),
+                    ).fetchall()
+                ]
+                supplier_transactions = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM supplier_transactions WHERE merchant_id = ? ORDER BY created_at ASC LIMIT ?",
+                        (merchant_id, limit),
+                    ).fetchall()
+                ]
+                team_members = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM team_members WHERE merchant_id = ? ORDER BY updated_at ASC LIMIT ?",
+                        (merchant_id, limit),
+                    ).fetchall()
+                ]
+                s_row = conn.execute(
+                    "SELECT * FROM merchant_settings WHERE merchant_id = ?",
+                    (merchant_id,),
+                ).fetchone()
+
+            merchant_settings = None
+            if s_row is not None:
+                merchant_settings = json.loads(s_row["settings_json"])
+                merchant_settings["version"] = s_row["version"]
+                merchant_settings["updated_at"] = s_row["updated_at"]
 
         return RemoteChangesResponse(
             customers=customers,
@@ -809,6 +1292,10 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
             sales=sales,
             payments=payments,
             stock_movements=stock_movements,
+            suppliers=suppliers,
+            supplier_transactions=supplier_transactions,
+            team_members=team_members,
+            merchant_settings=merchant_settings,
             server_time=now,
             next_cursor=now.isoformat(),
         )
@@ -864,6 +1351,23 @@ class SQLiteOperationsSyncStore(OperationsSyncStore):
                     conn.execute(
                         """
                         UPDATE customers
+                        SET name = ?, phone = ?, address = ?, notes = ?, version = version + 1, updated_at = ?
+                        WHERE id = ? AND merchant_id = ?
+                        """,
+                        (
+                            local_payload.get("name", ""),
+                            local_payload.get("phone", ""),
+                            local_payload.get("address", ""),
+                            local_payload.get("notes", ""),
+                            now.isoformat(),
+                            entity_id,
+                            request.merchant_id,
+                        ),
+                    )
+                elif entity_type == "supplier":
+                    conn.execute(
+                        """
+                        UPDATE suppliers
                         SET name = ?, phone = ?, address = ?, notes = ?, version = version + 1, updated_at = ?
                         WHERE id = ? AND merchant_id = ?
                         """,

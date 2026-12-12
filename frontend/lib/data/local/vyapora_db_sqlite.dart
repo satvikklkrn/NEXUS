@@ -346,11 +346,19 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
     required List<Map<String, dynamic>> sales,
     required List<Map<String, dynamic>> payments,
     required List<Map<String, dynamic>> stockMovements,
+    List<Map<String, dynamic>> suppliers = const [],
+    List<Map<String, dynamic>> supplierTransactions = const [],
+    List<Map<String, dynamic>> teamMembers = const [],
+    Map<String, dynamic>? merchantSettings,
   }) async {
     final db = await database;
     final protectedCustomers = <String>{};
     final protectedProducts = <String>{};
     final protectedTxs = <String>{};
+    final protectedSuppliers = <String>{};
+    final protectedSupplierTxs = <String>{};
+    final protectedTeamMembers = <String>{};
+    var protectSettings = false;
     final localOutboxOps = <String>{};
 
     final outboxRows = await db.query('sync_outbox');
@@ -393,6 +401,16 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
         if (targetId is String && targetId.isNotEmpty) {
           protectedTxs.add(targetId);
         }
+      } else if (entityType == 'supplier') {
+        protectedSuppliers.add(entityId);
+      } else if (entityType == 'supplier_transaction') {
+        protectedSupplierTxs.add(entityId);
+        final sid = payload['supplier_id'];
+        if (sid is String && sid.isNotEmpty) protectedSuppliers.add(sid);
+      } else if (entityType == 'team_member') {
+        protectedTeamMembers.add(entityId);
+      } else if (entityType == 'merchant_settings') {
+        protectSettings = true;
       }
     }
 
@@ -406,6 +424,8 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
       final eid = c['entity_id'] as String;
       if (et == 'customer') protectedCustomers.add(eid);
       if (et == 'product') protectedProducts.add(eid);
+      if (et == 'supplier') protectedSuppliers.add(eid);
+      if (et == 'team_member') protectedTeamMembers.add(eid);
     }
 
     var appliedCount = 0;
@@ -436,6 +456,19 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
         final createdAt = raw['created_at']?.toString() ??
             DateTime.now().toUtc().toIso8601String();
         final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+
+        if (raw['deleted_at'] != null) {
+          if (existingRows.isNotEmpty) {
+            final existing = Customer.fromMap(existingRows.first);
+            if (existing.version > remoteVer) {
+              skippedCount++;
+              continue;
+            }
+            await txn.delete('customers', where: 'id = ?', whereArgs: [id]);
+            appliedCount++;
+          }
+          continue;
+        }
 
         if (existingRows.isNotEmpty) {
           final existing = Customer.fromMap(existingRows.first);
@@ -521,6 +554,13 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
             skippedCount++;
             continue;
           }
+        }
+        if (raw['deleted_at'] != null) {
+          if (existingRows.isNotEmpty) {
+            await txn.delete('inventory', where: 'id = ?', whereArgs: [id]);
+            appliedCount++;
+          }
+          continue;
         }
         final createdAt = raw['created_at']?.toString() ??
             DateTime.now().toUtc().toIso8601String();
@@ -795,12 +835,299 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
         );
         appliedCount++;
       }
+
+      // 6. Suppliers
+      for (final raw in suppliers) {
+        final id = raw['id']?.toString() ?? '';
+        final name = raw['name']?.toString().trim() ?? '';
+        if (id.isEmpty || name.isEmpty) continue;
+        if (protectedSuppliers.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final existingRows = await txn.query(
+          'suppliers',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        final remoteVer = (raw['version'] as num?)?.toInt() ?? 1;
+        if (existingRows.isNotEmpty) {
+          final existing = Supplier.fromMap(existingRows.first);
+          if (existing.version > remoteVer) {
+            skippedCount++;
+            continue;
+          }
+        }
+        if (raw['deleted_at'] != null) {
+          if (existingRows.isNotEmpty) {
+            await txn.delete('suppliers', where: 'id = ?', whereArgs: [id]);
+            appliedCount++;
+          }
+          continue;
+        }
+        final createdAt = raw['created_at']?.toString() ??
+            DateTime.now().toUtc().toIso8601String();
+        final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+        await txn.insert(
+          'suppliers',
+          {
+            'id': id,
+            'name': name,
+            'phone': (raw['phone'] as String?) ?? '',
+            'address': (raw['address'] as String?) ?? '',
+            'total_purchases': (raw['total_purchases'] as num?)?.toDouble() ?? 0.0,
+            'total_paid': (raw['total_paid'] as num?)?.toDouble() ?? 0.0,
+            'payable_balance': (raw['payable_balance'] as num?)?.toDouble() ?? 0.0,
+            'notes': (raw['notes'] as String?) ?? '',
+            'version': remoteVer,
+            'created_at': createdAt,
+            'updated_at': updatedAt,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        appliedCount++;
+      }
+
+      // 7. Supplier Transactions
+      for (final raw in supplierTransactions) {
+        final id = raw['id']?.toString() ?? '';
+        final opId = raw['operation_id']?.toString() ?? '';
+        final supplierId = raw['supplier_id']?.toString() ?? '';
+        if (id.isEmpty || supplierId.isEmpty) continue;
+        if (protectedSupplierTxs.contains(id) ||
+            (opId.isNotEmpty && localOutboxOps.contains(opId))) {
+          skippedCount++;
+          continue;
+        }
+        final existingRows = await txn.query(
+          'supplier_transactions',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existingRows.isNotEmpty) {
+          skippedCount++;
+          continue;
+        }
+        await txn.insert(
+          'supplier_transactions',
+          {
+            'id': id,
+            'supplier_id': supplierId,
+            'supplier_name': (raw['supplier_name'] as String?) ?? '',
+            'tx_type': (raw['tx_type'] as String?) ?? 'purchase',
+            'amount': (raw['amount'] as num?)?.toDouble() ?? 0.0,
+            'payment_method': (raw['payment_method'] as String?) ?? 'cash',
+            'notes': (raw['notes'] as String?) ?? '',
+            'timestamp': (raw['created_at'] ?? raw['timestamp'])?.toString() ??
+                DateTime.now().toUtc().toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        appliedCount++;
+      }
+
+      // 8. Team Members
+      for (final raw in teamMembers) {
+        final id = raw['id']?.toString() ?? '';
+        final name = raw['name']?.toString().trim() ?? '';
+        if (id.isEmpty || name.isEmpty) continue;
+        if (protectedTeamMembers.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final existingRows = await txn.query(
+          'team_members',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (raw['deleted_at'] != null) {
+          if (existingRows.isNotEmpty) {
+            await txn.delete('team_members', where: 'id = ?', whereArgs: [id]);
+            appliedCount++;
+          }
+          continue;
+        }
+        final createdAt = raw['created_at']?.toString() ??
+            DateTime.now().toUtc().toIso8601String();
+        await txn.insert(
+          'team_members',
+          {
+            'id': id,
+            'name': name,
+            'phone': (raw['phone'] as String?) ?? '',
+            'role': (raw['role'] as String?) ?? 'Staff',
+            'relationship': (raw['relationship'] as String?) ?? 'Staff',
+            'status': (raw['status'] as String?) ?? 'active',
+            'device_name': (raw['device_name'] as String?) ?? 'Authorized Device',
+            'can_manage_finance':
+                (raw['can_manage_finance'] == true || raw['can_manage_finance'] == 1)
+                    ? 1
+                    : 0,
+            'can_manage_settings':
+                (raw['can_manage_settings'] == true || raw['can_manage_settings'] == 1)
+                    ? 1
+                    : 0,
+            'last_sync_at': raw['last_sync_at']?.toString() ?? createdAt,
+            'created_at': createdAt,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        appliedCount++;
+      }
+
+      // 9. Merchant Settings
+      if (merchantSettings != null) {
+        if (protectSettings) {
+          skippedCount++;
+        } else {
+          final parsed = MerchantSettings.fromMap(merchantSettings);
+          await txn.insert(
+            'app_settings',
+            {
+              'key': 'merchant_settings',
+              'value_json': jsonEncode(parsed.toMap()),
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+          appliedCount++;
+        }
+      }
     });
 
     return RemoteApplyResult(
       appliedCount: appliedCount,
       skippedCount: skippedCount,
       errors: errors,
+    );
+  }
+
+  @override
+  Future<BackupRestoreResult> restoreBackup({
+    required List<Customer> customers,
+    required List<Supplier> suppliers,
+    required List<SupplierTransaction> supplierTransactions,
+    required List<Product> products,
+    required List<LocalTransaction> transactions,
+    required List<TransactionHistoryEntry> history,
+    required List<TeamMember> teamMembers,
+    MerchantSettings? settings,
+    required bool replaceExisting,
+  }) async {
+    final db = await database;
+    var custRestored = 0;
+    var supRestored = 0;
+    var supTxRestored = 0;
+    var prodRestored = 0;
+    var txRestored = 0;
+    var histRestored = 0;
+    var teamRestored = 0;
+    var skipped = 0;
+
+    await db.transaction((txn) async {
+      if (replaceExisting) {
+        await txn.delete('customers');
+        await txn.delete('suppliers');
+        await txn.delete('supplier_transactions');
+        await txn.delete('inventory');
+        await txn.delete('local_transactions');
+        await txn.delete('transaction_history');
+        await txn.delete('team_members');
+      }
+
+      Future<bool> existsById(String table, String id) async {
+        if (replaceExisting) return false;
+        final rows = await txn.query(
+          table,
+          columns: const ['id'],
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        return rows.isNotEmpty;
+      }
+
+      for (final c in customers) {
+        if (await existsById('customers', c.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('customers', c.toMap());
+        custRestored++;
+      }
+      for (final s in suppliers) {
+        if (await existsById('suppliers', s.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('suppliers', s.toMap());
+        supRestored++;
+      }
+      for (final st in supplierTransactions) {
+        if (await existsById('supplier_transactions', st.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('supplier_transactions', st.toMap());
+        supTxRestored++;
+      }
+      for (final p in products) {
+        if (await existsById('inventory', p.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('inventory', p.toMap());
+        prodRestored++;
+      }
+      for (final t in transactions) {
+        if (await existsById('local_transactions', t.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('local_transactions', t.toMap());
+        txRestored++;
+      }
+      for (final h in history) {
+        if (await existsById('transaction_history', h.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('transaction_history', h.toMap());
+        histRestored++;
+      }
+      for (final m in teamMembers) {
+        if (await existsById('team_members', m.id)) {
+          skipped++;
+          continue;
+        }
+        await txn.insert('team_members', m.toMap());
+        teamRestored++;
+      }
+
+      if (settings != null) {
+        await txn.insert(
+          'app_settings',
+          {
+            'key': 'merchant_settings',
+            'value_json': jsonEncode(settings.toMap()),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+
+    return BackupRestoreResult(
+      customersRestored: custRestored,
+      suppliersRestored: supRestored,
+      supplierTransactionsRestored: supTxRestored,
+      productsRestored: prodRestored,
+      transactionsRestored: txRestored,
+      historyRestored: histRestored,
+      teamMembersRestored: teamRestored,
+      settingsRestored: settings != null,
+      skippedDuplicates: skipped,
     );
   }
 }
@@ -1006,6 +1333,14 @@ class _SqliteCustomerRepo implements CustomerRepository {
         'new_value': '',
         'timestamp': now.toIso8601String(),
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: id,
+        entityType: 'customer',
+        operationType: 'customer_delete',
+        payload: {'base_version': existing.version},
+        timestamp: now,
+      );
     });
   }
 }
@@ -1235,6 +1570,14 @@ class _SqliteInventoryRepo implements InventoryRepository {
         'new_value': '',
         'timestamp': now.toIso8601String(),
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: id,
+        entityType: 'product',
+        operationType: 'product_delete',
+        payload: {'base_version': existing.version},
+        timestamp: now,
+      );
     });
   }
 
@@ -1978,14 +2321,25 @@ class _SqliteSettingsRepo implements SettingsRepository {
   @override
   Future<void> save(MerchantSettings settings) async {
     final db = await owner.database;
-    await db.insert(
-      'app_settings',
-      {
-        'key': 'merchant_settings',
-        'value_json': jsonEncode(settings.toMap()),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    final now = DateTime.now().toUtc();
+    await db.transaction((txn) async {
+      await txn.insert(
+        'app_settings',
+        {
+          'key': 'merchant_settings',
+          'value_json': jsonEncode(settings.toMap()),
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: 'merchant_settings',
+        entityType: 'merchant_settings',
+        operationType: 'settings_update',
+        payload: {'settings': settings.toMap()},
+        timestamp: now,
+      );
+    });
   }
 }
 
@@ -2244,6 +2598,20 @@ class _SqliteSupplierRepo implements SupplierRepository {
         'related_entity_id': supplier.id,
         'description': 'Supplier added: ${supplier.name}',
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: supplier.id,
+        entityType: 'supplier',
+        operationType: 'supplier_create',
+        payload: {
+          'name': supplier.name,
+          'phone': supplier.phone,
+          'address': supplier.address,
+          'opening_payable': openingPayable,
+          'notes': supplier.notes,
+        },
+        timestamp: now,
+      );
     });
     return supplier;
   }
@@ -2258,8 +2626,53 @@ class _SqliteSupplierRepo implements SupplierRepository {
       updatedAt: now,
     );
     final db = await owner.database;
-    await db.update('suppliers', updated.toMap(), where: 'id = ?', whereArgs: [updated.id]);
+    await db.transaction((txn) async {
+      await txn.update('suppliers', updated.toMap(), where: 'id = ?', whereArgs: [updated.id]);
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: updated.id,
+        entityType: 'supplier',
+        operationType: 'supplier_update',
+        payload: {
+          'name': updated.name,
+          'phone': updated.phone,
+          'address': updated.address,
+          'notes': updated.notes,
+          'base_version': existing.version,
+        },
+        timestamp: now,
+      );
+    });
     return updated;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    final db = await owner.database;
+    final existing = await getById(id);
+    if (existing == null) return;
+    final now = DateTime.now().toUtc();
+    await db.transaction((txn) async {
+      await txn.delete('suppliers', where: 'id = ?', whereArgs: [id]);
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': id,
+        'action_type': 'supplier_deleted',
+        'previous_value': existing.name,
+        'new_value': '',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': id,
+        'description': 'Supplier deleted: ${existing.name}',
+      });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: id,
+        entityType: 'supplier',
+        operationType: 'supplier_delete',
+        payload: {'base_version': existing.version},
+        timestamp: now,
+      );
+    });
   }
 
   @override
@@ -2309,6 +2722,19 @@ class _SqliteSupplierRepo implements SupplierRepository {
         'related_entity_id': s.id,
         'description': 'Supplier purchase ₹${rounded.toStringAsFixed(2)} from ${s.name}',
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: stx.id,
+        entityType: 'supplier_transaction',
+        operationType: 'supplier_purchase',
+        payload: {
+          'supplier_id': s.id,
+          'amount': rounded,
+          'payment_method': paymentMethod,
+          'notes': stx.notes,
+        },
+        timestamp: now,
+      );
     });
     return stx;
   }
@@ -2360,6 +2786,19 @@ class _SqliteSupplierRepo implements SupplierRepository {
         'related_entity_id': s.id,
         'description': 'Paid ₹${rounded.toStringAsFixed(2)} to supplier ${s.name}',
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: stx.id,
+        entityType: 'supplier_transaction',
+        operationType: 'supplier_payment',
+        payload: {
+          'supplier_id': s.id,
+          'amount': rounded,
+          'payment_method': paymentMethod,
+          'notes': stx.notes,
+        },
+        timestamp: now,
+      );
     });
     return stx;
   }
@@ -2429,6 +2868,24 @@ class _SqliteTeamRepo implements TeamRepository {
         'related_entity_id': member.id,
         'description': 'Invited ${member.name} as ${member.role} on ${member.deviceName}',
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: member.id,
+        entityType: 'team_member',
+        operationType: 'team_create',
+        payload: {
+          'name': member.name,
+          'phone': member.phone,
+          'role': member.role,
+          'relationship': member.relationship,
+          'status': member.status,
+          'device_name': member.deviceName,
+          'can_manage_finance': member.canManageFinance,
+          'can_manage_settings': member.canManageSettings,
+          'last_sync_at': member.lastSyncAt.toUtc().toIso8601String(),
+        },
+        timestamp: now,
+      );
     });
     return member;
   }
@@ -2449,7 +2906,23 @@ class _SqliteTeamRepo implements TeamRepository {
       canManageFinance: canManageFinance,
       canManageSettings: canManageSettings,
     );
-    await db.update('team_members', updated.toMap(), where: 'id = ?', whereArgs: [memberId]);
+    final now = DateTime.now().toUtc();
+    await db.transaction((txn) async {
+      await txn.update('team_members', updated.toMap(), where: 'id = ?', whereArgs: [memberId]);
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: memberId,
+        entityType: 'team_member',
+        operationType: 'team_update',
+        payload: {
+          'role': updated.role,
+          'status': updated.status,
+          'can_manage_finance': updated.canManageFinance,
+          'can_manage_settings': updated.canManageSettings,
+        },
+        timestamp: now,
+      );
+    });
     return updated;
   }
 
@@ -2477,6 +2950,49 @@ class _SqliteTeamRepo implements TeamRepository {
         'related_entity_id': memberId,
         'description': 'Revoked access for ${existing.name} (${existing.deviceName})',
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: memberId,
+        entityType: 'team_member',
+        operationType: 'team_update',
+        payload: {
+          'role': existing.role,
+          'status': 'revoked',
+          'can_manage_finance': existing.canManageFinance,
+          'can_manage_settings': existing.canManageSettings,
+        },
+        timestamp: now,
+      );
+    });
+  }
+
+  @override
+  Future<void> deleteMember(String memberId) async {
+    final db = await owner.database;
+    final rows = await db.query('team_members', where: 'id = ?', whereArgs: [memberId], limit: 1);
+    if (rows.isEmpty) return;
+    final existing = TeamMember.fromMap(rows.first);
+    final now = DateTime.now().toUtc();
+    await db.transaction((txn) async {
+      await txn.delete('team_members', where: 'id = ?', whereArgs: [memberId]);
+      await txn.insert('transaction_history', {
+        'id': owner._uuid.v4(),
+        'related_transaction_id': memberId,
+        'action_type': 'team_member_deleted',
+        'previous_value': existing.name,
+        'new_value': '',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': memberId,
+        'description': 'Removed team member ${existing.name}',
+      });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: memberId,
+        entityType: 'team_member',
+        operationType: 'team_delete',
+        payload: const {},
+        timestamp: now,
+      );
     });
   }
 }

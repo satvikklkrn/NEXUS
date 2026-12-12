@@ -164,11 +164,19 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
     required List<Map<String, dynamic>> sales,
     required List<Map<String, dynamic>> payments,
     required List<Map<String, dynamic>> stockMovements,
+    List<Map<String, dynamic>> suppliers = const [],
+    List<Map<String, dynamic>> supplierTransactions = const [],
+    List<Map<String, dynamic>> teamMembers = const [],
+    Map<String, dynamic>? merchantSettings,
   }) async {
     final db = await database;
     final protectedCustomers = <String>{};
     final protectedProducts = <String>{};
     final protectedTxs = <String>{};
+    final protectedSuppliers = <String>{};
+    final protectedSupplierTxs = <String>{};
+    final protectedTeamMembers = <String>{};
+    var protectSettings = false;
     final localOutboxOps = <String>{};
 
     final outboxOps = await outbox.getAll();
@@ -205,6 +213,16 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
         if (targetId is String && targetId.isNotEmpty) {
           protectedTxs.add(targetId);
         }
+      } else if (op.entityType == 'supplier') {
+        protectedSuppliers.add(op.entityId);
+      } else if (op.entityType == 'supplier_transaction') {
+        protectedSupplierTxs.add(op.entityId);
+        final sid = op.payload['supplier_id'];
+        if (sid is String && sid.isNotEmpty) protectedSuppliers.add(sid);
+      } else if (op.entityType == 'team_member') {
+        protectedTeamMembers.add(op.entityId);
+      } else if (op.entityType == 'merchant_settings') {
+        protectSettings = true;
       }
     }
 
@@ -212,6 +230,8 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
     for (final c in unresolvedConflicts) {
       if (c.entityType == 'customer') protectedCustomers.add(c.entityId);
       if (c.entityType == 'product') protectedProducts.add(c.entityId);
+      if (c.entityType == 'supplier') protectedSuppliers.add(c.entityId);
+      if (c.entityType == 'team_member') protectedTeamMembers.add(c.entityId);
     }
 
     var appliedCount = 0;
@@ -224,6 +244,10 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
         _inventoryStore,
         _txStore,
         _historyStore,
+        _suppliersStore,
+        _supplierTxStore,
+        _teamStore,
+        _settingsStore,
       ],
       idbModeReadWrite,
     );
@@ -231,6 +255,10 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
     final invStore = txn.objectStore(_inventoryStore);
     final txStore = txn.objectStore(_txStore);
     final histStore = txn.objectStore(_historyStore);
+    final supStore = txn.objectStore(_suppliersStore);
+    final supTxStore = txn.objectStore(_supplierTxStore);
+    final teamStore = txn.objectStore(_teamStore);
+    final settingsStore = txn.objectStore(_settingsStore);
 
     // 1. Customers
     for (final raw in customers) {
@@ -250,6 +278,20 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
       final createdAt = raw['created_at']?.toString() ??
           DateTime.now().toUtc().toIso8601String();
       final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+
+      if (raw['deleted_at'] != null) {
+        if (existingRaw != null) {
+          final existing =
+              Customer.fromMap(Map<String, dynamic>.from(existingRaw as Map));
+          if (existing.version > remoteVer) {
+            skippedCount++;
+            continue;
+          }
+          await custStore.delete(id);
+          appliedCount++;
+        }
+        continue;
+      }
 
       if (existingRaw != null) {
         final existing =
@@ -323,6 +365,13 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
           skippedCount++;
           continue;
         }
+      }
+      if (raw['deleted_at'] != null) {
+        if (existingRaw != null) {
+          await invStore.delete(id);
+          appliedCount++;
+        }
+        continue;
       }
       final createdAt = raw['created_at']?.toString() ??
           DateTime.now().toUtc().toIso8601String();
@@ -547,12 +596,275 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
       appliedCount++;
     }
 
+    // 6. Suppliers
+    for (final raw in suppliers) {
+      final id = raw['id']?.toString() ?? '';
+      final name = raw['name']?.toString().trim() ?? '';
+      if (id.isEmpty || name.isEmpty) continue;
+      if (protectedSuppliers.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final existingRaw = await supStore.getObject(id);
+      final remoteVer = (raw['version'] as num?)?.toInt() ?? 1;
+      if (existingRaw != null) {
+        final existing =
+            Supplier.fromMap(Map<String, dynamic>.from(existingRaw as Map));
+        if (existing.version > remoteVer) {
+          skippedCount++;
+          continue;
+        }
+      }
+      if (raw['deleted_at'] != null) {
+        if (existingRaw != null) {
+          await supStore.delete(id);
+          appliedCount++;
+        }
+        continue;
+      }
+      final createdAt = raw['created_at']?.toString() ??
+          DateTime.now().toUtc().toIso8601String();
+      final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+      await supStore.put({
+        'id': id,
+        'name': name,
+        'phone': (raw['phone'] as String?) ?? '',
+        'address': (raw['address'] as String?) ?? '',
+        'total_purchases': (raw['total_purchases'] as num?)?.toDouble() ?? 0.0,
+        'total_paid': (raw['total_paid'] as num?)?.toDouble() ?? 0.0,
+        'payable_balance': (raw['payable_balance'] as num?)?.toDouble() ?? 0.0,
+        'notes': (raw['notes'] as String?) ?? '',
+        'version': remoteVer,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+      });
+      appliedCount++;
+    }
+
+    // 7. Supplier Transactions
+    for (final raw in supplierTransactions) {
+      final id = raw['id']?.toString() ?? '';
+      final opId = raw['operation_id']?.toString() ?? '';
+      final supplierId = raw['supplier_id']?.toString() ?? '';
+      if (id.isEmpty || supplierId.isEmpty) continue;
+      if (protectedSupplierTxs.contains(id) ||
+          (opId.isNotEmpty && localOutboxOps.contains(opId))) {
+        skippedCount++;
+        continue;
+      }
+      if (await supTxStore.getObject(id) != null) {
+        skippedCount++;
+        continue;
+      }
+      await supTxStore.put({
+        'id': id,
+        'supplier_id': supplierId,
+        'supplier_name': (raw['supplier_name'] as String?) ?? '',
+        'tx_type': (raw['tx_type'] as String?) ?? 'purchase',
+        'amount': (raw['amount'] as num?)?.toDouble() ?? 0.0,
+        'payment_method': (raw['payment_method'] as String?) ?? 'cash',
+        'notes': (raw['notes'] as String?) ?? '',
+        'timestamp': (raw['created_at'] ?? raw['timestamp'])?.toString() ??
+            DateTime.now().toUtc().toIso8601String(),
+      });
+      appliedCount++;
+    }
+
+    // 8. Team Members
+    for (final raw in teamMembers) {
+      final id = raw['id']?.toString() ?? '';
+      final name = raw['name']?.toString().trim() ?? '';
+      if (id.isEmpty || name.isEmpty) continue;
+      if (protectedTeamMembers.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final existingRaw = await teamStore.getObject(id);
+      if (raw['deleted_at'] != null) {
+        if (existingRaw != null) {
+          await teamStore.delete(id);
+          appliedCount++;
+        }
+        continue;
+      }
+      final createdAt = raw['created_at']?.toString() ??
+          DateTime.now().toUtc().toIso8601String();
+      await teamStore.put({
+        'id': id,
+        'name': name,
+        'phone': (raw['phone'] as String?) ?? '',
+        'role': (raw['role'] as String?) ?? 'Staff',
+        'relationship': (raw['relationship'] as String?) ?? 'Staff',
+        'status': (raw['status'] as String?) ?? 'active',
+        'device_name': (raw['device_name'] as String?) ?? 'Authorized Device',
+        'can_manage_finance':
+            (raw['can_manage_finance'] == true || raw['can_manage_finance'] == 1)
+                ? 1
+                : 0,
+        'can_manage_settings':
+            (raw['can_manage_settings'] == true || raw['can_manage_settings'] == 1)
+                ? 1
+                : 0,
+        'last_sync_at': raw['last_sync_at']?.toString() ?? createdAt,
+        'created_at': createdAt,
+      });
+      appliedCount++;
+    }
+
+    // 9. Merchant Settings
+    if (merchantSettings != null) {
+      if (protectSettings) {
+        skippedCount++;
+      } else {
+        final parsed = MerchantSettings.fromMap(merchantSettings);
+        await settingsStore.put({
+          'key': 'merchant_settings',
+          'value_json': jsonEncode(parsed.toMap()),
+        });
+        appliedCount++;
+      }
+    }
+
     await txn.completed;
 
     return RemoteApplyResult(
       appliedCount: appliedCount,
       skippedCount: skippedCount,
       errors: errors,
+    );
+  }
+
+  @override
+  Future<BackupRestoreResult> restoreBackup({
+    required List<Customer> customers,
+    required List<Supplier> suppliers,
+    required List<SupplierTransaction> supplierTransactions,
+    required List<Product> products,
+    required List<LocalTransaction> transactions,
+    required List<TransactionHistoryEntry> history,
+    required List<TeamMember> teamMembers,
+    MerchantSettings? settings,
+    required bool replaceExisting,
+  }) async {
+    final db = await database;
+    var custRestored = 0;
+    var supRestored = 0;
+    var supTxRestored = 0;
+    var prodRestored = 0;
+    var txRestored = 0;
+    var histRestored = 0;
+    var teamRestored = 0;
+    var skipped = 0;
+
+    final txn = db.transaction(
+      [
+        _customersStore,
+        _suppliersStore,
+        _supplierTxStore,
+        _inventoryStore,
+        _txStore,
+        _historyStore,
+        _teamStore,
+        _settingsStore,
+      ],
+      idbModeReadWrite,
+    );
+
+    final custStore = txn.objectStore(_customersStore);
+    final supStore = txn.objectStore(_suppliersStore);
+    final supTxStore = txn.objectStore(_supplierTxStore);
+    final invStore = txn.objectStore(_inventoryStore);
+    final txStore = txn.objectStore(_txStore);
+    final histStore = txn.objectStore(_historyStore);
+    final teamStore = txn.objectStore(_teamStore);
+    final settingsStore = txn.objectStore(_settingsStore);
+
+    if (replaceExisting) {
+      await custStore.clear();
+      await supStore.clear();
+      await supTxStore.clear();
+      await invStore.clear();
+      await txStore.clear();
+      await histStore.clear();
+      await teamStore.clear();
+    }
+
+    for (final c in customers) {
+      if (!replaceExisting && await custStore.getObject(c.id) != null) {
+        skipped++;
+        continue;
+      }
+      await custStore.put(c.toMap());
+      custRestored++;
+    }
+    for (final s in suppliers) {
+      if (!replaceExisting && await supStore.getObject(s.id) != null) {
+        skipped++;
+        continue;
+      }
+      await supStore.put(s.toMap());
+      supRestored++;
+    }
+    for (final st in supplierTransactions) {
+      if (!replaceExisting && await supTxStore.getObject(st.id) != null) {
+        skipped++;
+        continue;
+      }
+      await supTxStore.put(st.toMap());
+      supTxRestored++;
+    }
+    for (final p in products) {
+      if (!replaceExisting && await invStore.getObject(p.id) != null) {
+        skipped++;
+        continue;
+      }
+      await invStore.put(p.toMap());
+      prodRestored++;
+    }
+    for (final t in transactions) {
+      if (!replaceExisting && await txStore.getObject(t.id) != null) {
+        skipped++;
+        continue;
+      }
+      await txStore.put(t.toMap());
+      txRestored++;
+    }
+    for (final h in history) {
+      if (!replaceExisting && await histStore.getObject(h.id) != null) {
+        skipped++;
+        continue;
+      }
+      await histStore.put(h.toMap());
+      histRestored++;
+    }
+    for (final m in teamMembers) {
+      if (!replaceExisting && await teamStore.getObject(m.id) != null) {
+        skipped++;
+        continue;
+      }
+      await teamStore.put(m.toMap());
+      teamRestored++;
+    }
+
+    if (settings != null) {
+      await settingsStore.put({
+        'key': 'merchant_settings',
+        'value_json': jsonEncode(settings.toMap()),
+      });
+    }
+
+    await txn.completed;
+
+    return BackupRestoreResult(
+      customersRestored: custRestored,
+      suppliersRestored: supRestored,
+      supplierTransactionsRestored: supTxRestored,
+      productsRestored: prodRestored,
+      transactionsRestored: txRestored,
+      historyRestored: histRestored,
+      teamMembersRestored: teamRestored,
+      settingsRestored: settings != null,
+      skippedDuplicates: skipped,
     );
   }
 }
@@ -763,6 +1075,7 @@ class _IdbCustomerRepo implements CustomerRepository {
       [
         IndexedDbVyaporaDatabase._customersStore,
         IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
       ],
       idbModeReadWrite,
     );
@@ -780,6 +1093,14 @@ class _IdbCustomerRepo implements CustomerRepository {
       'new_value': '',
       'timestamp': now.toIso8601String(),
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: id,
+      entityType: 'customer',
+      operationType: 'customer_delete',
+      payload: {'base_version': existing.version},
+      timestamp: now,
+    );
     await txn.completed;
   }
 }
@@ -1019,6 +1340,7 @@ class _IdbInventoryRepo implements InventoryRepository {
       [
         IndexedDbVyaporaDatabase._inventoryStore,
         IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
       ],
       idbModeReadWrite,
     );
@@ -1036,6 +1358,14 @@ class _IdbInventoryRepo implements InventoryRepository {
       'new_value': '',
       'timestamp': now.toIso8601String(),
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: id,
+      entityType: 'product',
+      operationType: 'product_delete',
+      payload: {'base_version': existing.version},
+      timestamp: now,
+    );
     await txn.completed;
   }
 
@@ -1797,14 +2127,26 @@ class _IdbSettingsRepo implements SettingsRepository {
   @override
   Future<void> save(MerchantSettings settings) async {
     final db = await owner.database;
+    final now = DateTime.now().toUtc();
     final txn = db.transaction(
-      IndexedDbVyaporaDatabase._settingsStore,
+      [
+        IndexedDbVyaporaDatabase._settingsStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
       idbModeReadWrite,
     );
     await txn.objectStore(IndexedDbVyaporaDatabase._settingsStore).put({
       'key': 'merchant_settings',
       'value_json': jsonEncode(settings.toMap()),
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: 'merchant_settings',
+      entityType: 'merchant_settings',
+      operationType: 'settings_update',
+      payload: {'settings': settings.toMap()},
+      timestamp: now,
+    );
     await txn.completed;
   }
 }
@@ -2027,7 +2369,11 @@ class _IdbSupplierRepo implements SupplierRepository {
 
     final db = await owner.database;
     final txn = db.transaction(
-      [IndexedDbVyaporaDatabase._suppliersStore, IndexedDbVyaporaDatabase._historyStore],
+      [
+        IndexedDbVyaporaDatabase._suppliersStore,
+        IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
       idbModeReadWrite,
     );
     await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).put(supplier.toMap());
@@ -2041,6 +2387,20 @@ class _IdbSupplierRepo implements SupplierRepository {
       'related_entity_id': supplier.id,
       'description': 'Supplier added: ${supplier.name}',
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: supplier.id,
+      entityType: 'supplier',
+      operationType: 'supplier_create',
+      payload: {
+        'name': supplier.name,
+        'phone': supplier.phone,
+        'address': supplier.address,
+        'opening_payable': openingPayable,
+        'notes': supplier.notes,
+      },
+      timestamp: now,
+    );
     await txn.completed;
     return supplier;
   }
@@ -2049,12 +2409,69 @@ class _IdbSupplierRepo implements SupplierRepository {
   Future<Supplier> update(Supplier supplier) async {
     final existing = await getById(supplier.id);
     if (existing == null) throw StateError('Supplier not found.');
-    final updated = supplier.copyWith(version: existing.version + 1, updatedAt: DateTime.now().toUtc());
+    final now = DateTime.now().toUtc();
+    final updated = supplier.copyWith(version: existing.version + 1, updatedAt: now);
     final db = await owner.database;
-    final txn = db.transaction(IndexedDbVyaporaDatabase._suppliersStore, idbModeReadWrite);
+    final txn = db.transaction(
+      [
+        IndexedDbVyaporaDatabase._suppliersStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
+      idbModeReadWrite,
+    );
     await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).put(updated.toMap());
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: updated.id,
+      entityType: 'supplier',
+      operationType: 'supplier_update',
+      payload: {
+        'name': updated.name,
+        'phone': updated.phone,
+        'address': updated.address,
+        'notes': updated.notes,
+        'base_version': existing.version,
+      },
+      timestamp: now,
+    );
     await txn.completed;
     return updated;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    final existing = await getById(id);
+    if (existing == null) return;
+    final now = DateTime.now().toUtc();
+    final db = await owner.database;
+    final txn = db.transaction(
+      [
+        IndexedDbVyaporaDatabase._suppliersStore,
+        IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
+      idbModeReadWrite,
+    );
+    await txn.objectStore(IndexedDbVyaporaDatabase._suppliersStore).delete(id);
+    await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+      'id': owner._uuid.v4(),
+      'related_transaction_id': id,
+      'action_type': 'supplier_deleted',
+      'previous_value': existing.name,
+      'new_value': '',
+      'timestamp': now.toIso8601String(),
+      'related_entity_id': id,
+      'description': 'Supplier deleted: ${existing.name}',
+    });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: id,
+      entityType: 'supplier',
+      operationType: 'supplier_delete',
+      payload: {'base_version': existing.version},
+      timestamp: now,
+    );
+    await txn.completed;
   }
 
   @override
@@ -2073,6 +2490,7 @@ class _IdbSupplierRepo implements SupplierRepository {
         IndexedDbVyaporaDatabase._suppliersStore,
         IndexedDbVyaporaDatabase._supplierTxStore,
         IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
       ],
       idbModeReadWrite,
     );
@@ -2113,6 +2531,19 @@ class _IdbSupplierRepo implements SupplierRepository {
       'related_entity_id': s.id,
       'description': 'Supplier purchase ₹${rounded.toStringAsFixed(2)} from ${s.name}',
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: stx.id,
+      entityType: 'supplier_transaction',
+      operationType: 'supplier_purchase',
+      payload: {
+        'supplier_id': s.id,
+        'amount': rounded,
+        'payment_method': paymentMethod,
+        'notes': stx.notes,
+      },
+      timestamp: now,
+    );
     await txn.completed;
     return stx;
   }
@@ -2133,6 +2564,7 @@ class _IdbSupplierRepo implements SupplierRepository {
         IndexedDbVyaporaDatabase._suppliersStore,
         IndexedDbVyaporaDatabase._supplierTxStore,
         IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
       ],
       idbModeReadWrite,
     );
@@ -2174,6 +2606,19 @@ class _IdbSupplierRepo implements SupplierRepository {
       'related_entity_id': s.id,
       'description': 'Paid ₹${rounded.toStringAsFixed(2)} to supplier ${s.name}',
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: stx.id,
+      entityType: 'supplier_transaction',
+      operationType: 'supplier_payment',
+      payload: {
+        'supplier_id': s.id,
+        'amount': rounded,
+        'payment_method': paymentMethod,
+        'notes': stx.notes,
+      },
+      timestamp: now,
+    );
     await txn.completed;
     return stx;
   }
@@ -2236,7 +2681,11 @@ class _IdbTeamRepo implements TeamRepository {
     );
     final db = await owner.database;
     final txn = db.transaction(
-      [IndexedDbVyaporaDatabase._teamStore, IndexedDbVyaporaDatabase._historyStore],
+      [
+        IndexedDbVyaporaDatabase._teamStore,
+        IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
       idbModeReadWrite,
     );
     await txn.objectStore(IndexedDbVyaporaDatabase._teamStore).put(member.toMap());
@@ -2250,6 +2699,24 @@ class _IdbTeamRepo implements TeamRepository {
       'related_entity_id': member.id,
       'description': 'Invited ${member.name} as ${member.role} on ${member.deviceName}',
     });
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: member.id,
+      entityType: 'team_member',
+      operationType: 'team_create',
+      payload: {
+        'name': member.name,
+        'phone': member.phone,
+        'role': member.role,
+        'relationship': member.relationship,
+        'status': member.status,
+        'device_name': member.deviceName,
+        'can_manage_finance': member.canManageFinance,
+        'can_manage_settings': member.canManageSettings,
+        'last_sync_at': member.lastSyncAt.toUtc().toIso8601String(),
+      },
+      timestamp: now,
+    );
     await txn.completed;
     return member;
   }
@@ -2262,7 +2729,13 @@ class _IdbTeamRepo implements TeamRepository {
     required bool canManageSettings,
   }) async {
     final db = await owner.database;
-    final txn = db.transaction(IndexedDbVyaporaDatabase._teamStore, idbModeReadWrite);
+    final txn = db.transaction(
+      [
+        IndexedDbVyaporaDatabase._teamStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
+      idbModeReadWrite,
+    );
     final store = txn.objectStore(IndexedDbVyaporaDatabase._teamStore);
     final raw = await store.getObject(memberId);
     if (raw == null) {
@@ -2276,6 +2749,19 @@ class _IdbTeamRepo implements TeamRepository {
       canManageSettings: canManageSettings,
     );
     await store.put(updated.toMap());
+    await owner._enqueueOutboxInTxn(
+      txn,
+      entityId: memberId,
+      entityType: 'team_member',
+      operationType: 'team_update',
+      payload: {
+        'role': updated.role,
+        'status': updated.status,
+        'can_manage_finance': updated.canManageFinance,
+        'can_manage_settings': updated.canManageSettings,
+      },
+      timestamp: DateTime.now().toUtc(),
+    );
     await txn.completed;
     return updated;
   }
@@ -2284,12 +2770,17 @@ class _IdbTeamRepo implements TeamRepository {
   Future<void> revokeAccess(String memberId) async {
     final db = await owner.database;
     final txn = db.transaction(
-      [IndexedDbVyaporaDatabase._teamStore, IndexedDbVyaporaDatabase._historyStore],
+      [
+        IndexedDbVyaporaDatabase._teamStore,
+        IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
       idbModeReadWrite,
     );
     final store = txn.objectStore(IndexedDbVyaporaDatabase._teamStore);
     final raw = await store.getObject(memberId);
     if (raw != null) {
+      final now = DateTime.now().toUtc();
       final existing = TeamMember.fromMap(Map<String, dynamic>.from(raw as Map));
       await store.put(existing.copyWith(status: 'revoked').toMap());
       await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
@@ -2298,10 +2789,62 @@ class _IdbTeamRepo implements TeamRepository {
         'action_type': 'team_access_revoked',
         'previous_value': 'active',
         'new_value': 'revoked',
-        'timestamp': DateTime.now().toUtc().toIso8601String(),
+        'timestamp': now.toIso8601String(),
         'related_entity_id': memberId,
         'description': 'Revoked access for ${existing.name} (${existing.deviceName})',
       });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: memberId,
+        entityType: 'team_member',
+        operationType: 'team_update',
+        payload: {
+          'role': existing.role,
+          'status': 'revoked',
+          'can_manage_finance': existing.canManageFinance,
+          'can_manage_settings': existing.canManageSettings,
+        },
+        timestamp: now,
+      );
+    }
+    await txn.completed;
+  }
+
+  @override
+  Future<void> deleteMember(String memberId) async {
+    final db = await owner.database;
+    final txn = db.transaction(
+      [
+        IndexedDbVyaporaDatabase._teamStore,
+        IndexedDbVyaporaDatabase._historyStore,
+        IndexedDbVyaporaDatabase._outboxStore,
+      ],
+      idbModeReadWrite,
+    );
+    final store = txn.objectStore(IndexedDbVyaporaDatabase._teamStore);
+    final raw = await store.getObject(memberId);
+    if (raw != null) {
+      final now = DateTime.now().toUtc();
+      final existing = TeamMember.fromMap(Map<String, dynamic>.from(raw as Map));
+      await store.delete(memberId);
+      await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+        'id': owner._uuid.v4(),
+        'related_transaction_id': memberId,
+        'action_type': 'team_member_deleted',
+        'previous_value': existing.name,
+        'new_value': '',
+        'timestamp': now.toIso8601String(),
+        'related_entity_id': memberId,
+        'description': 'Removed team member ${existing.name}',
+      });
+      await owner._enqueueOutboxInTxn(
+        txn,
+        entityId: memberId,
+        entityType: 'team_member',
+        operationType: 'team_delete',
+        payload: const {},
+        timestamp: now,
+      );
     }
     await txn.completed;
   }

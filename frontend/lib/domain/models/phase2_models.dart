@@ -627,6 +627,8 @@ class MerchantSettings {
     this.isDarkMode = false,
     this.overdueDaysThreshold = 7,
     this.phoneVerified = false,
+    this.lastBackupAt,
+    this.isAdvancedMode = false,
   });
 
   final String ownerName;
@@ -646,6 +648,8 @@ class MerchantSettings {
   final bool isDarkMode;
   final int overdueDaysThreshold;
   final bool phoneVerified;
+  final DateTime? lastBackupAt;
+  final bool isAdvancedMode;
 
   MerchantSettings copyWith({
     String? ownerName,
@@ -665,6 +669,8 @@ class MerchantSettings {
     bool? isDarkMode,
     int? overdueDaysThreshold,
     bool? phoneVerified,
+    DateTime? lastBackupAt,
+    bool? isAdvancedMode,
   }) {
     return MerchantSettings(
       ownerName: ownerName ?? this.ownerName,
@@ -686,6 +692,8 @@ class MerchantSettings {
       isDarkMode: isDarkMode ?? this.isDarkMode,
       overdueDaysThreshold: overdueDaysThreshold ?? this.overdueDaysThreshold,
       phoneVerified: phoneVerified ?? this.phoneVerified,
+      lastBackupAt: lastBackupAt ?? this.lastBackupAt,
+      isAdvancedMode: isAdvancedMode ?? this.isAdvancedMode,
     );
   }
 
@@ -708,6 +716,8 @@ class MerchantSettings {
       'is_dark_mode': isDarkMode ? 1 : 0,
       'overdue_days_threshold': overdueDaysThreshold,
       'phone_verified': phoneVerified ? 1 : 0,
+      'last_backup_at': lastBackupAt?.toUtc().toIso8601String(),
+      'is_advanced_mode': isAdvancedMode ? 1 : 0,
     };
   }
 
@@ -734,6 +744,10 @@ class MerchantSettings {
       overdueDaysThreshold:
           (map['overdue_days_threshold'] as num?)?.toInt() ?? 7,
       phoneVerified: (map['phone_verified'] as num?)?.toInt() == 1,
+      lastBackupAt: map['last_backup_at'] != null
+          ? DateTime.tryParse(map['last_backup_at'] as String)?.toUtc()
+          : null,
+      isAdvancedMode: (map['is_advanced_mode'] as num?)?.toInt() == 1,
     );
   }
 
