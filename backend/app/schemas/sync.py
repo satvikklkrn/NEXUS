@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 
@@ -61,3 +61,104 @@ class AnalyticsSummary(BaseModel):
     credit_outstanding: float
     transaction_count: int
 
+
+# --- Phase 05 Operation-Based Outbox Sync Schemas ---
+
+EntityType = Literal["customer", "product", "sale", "payment", "stock_movement", "reversal"]
+OperationType = Literal[
+    "customer_create",
+    "customer_update",
+    "product_create",
+    "product_update",
+    "credit_sale",
+    "cash_sale",
+    "payment",
+    "stock_addition",
+    "stock_reduction",
+    "stock_adjustment",
+    "reversal",
+]
+
+
+class OutboxOperationPayload(BaseModel):
+    operation_id: str = Field(min_length=1, max_length=128)
+    entity_id: str = Field(min_length=1, max_length=128)
+    entity_type: EntityType
+    operation_type: OperationType
+    device_id: str = Field(min_length=1, max_length=128)
+    user_id: str = Field(min_length=1, max_length=128)
+    client_timestamp: datetime
+    local_sequence: int = Field(ge=1)
+    payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class OperationBatchRequest(BaseModel):
+    merchant_id: str = Field(min_length=1, max_length=128)
+    operations: list[OutboxOperationPayload] = Field(default_factory=list)
+
+
+class OperationAck(BaseModel):
+    operation_id: str
+    entity_id: str
+    status: Literal["accepted", "duplicate", "rejected", "conflict"]
+    server_version: int | None = None
+    server_ack_at: datetime
+    detail: str = ""
+    conflict_id: str | None = None
+
+
+class OperationBatchResponse(BaseModel):
+    acknowledgements: list[OperationAck]
+    server_time: datetime
+
+
+class EntityConflictRecordSchema(BaseModel):
+    id: str
+    merchant_id: str
+    entity_id: str
+    entity_type: str
+    conflicting_field: str
+    local_version: int
+    server_version: int
+    device_id: str
+    local_payload: dict[str, Any]
+    server_payload: dict[str, Any]
+    resolution_status: Literal["unresolved", "resolved"]
+    resolution_details: str = ""
+    created_at: datetime
+    resolved_at: datetime | None = None
+
+
+class ResolveEntityConflictRequest(BaseModel):
+    merchant_id: str = Field(min_length=1, max_length=128)
+    conflict_id: str = Field(min_length=1, max_length=128)
+    strategy: ResolutionStrategy
+    resolved_by: str = Field(default="merchant", max_length=128)
+
+
+class RemoteChangesResponse(BaseModel):
+    customers: list[dict[str, Any]]
+    products: list[dict[str, Any]]
+    sales: list[dict[str, Any]]
+    payments: list[dict[str, Any]]
+    stock_movements: list[dict[str, Any]]
+    server_time: datetime
+    next_cursor: str | None = None
+
+
+class SyncStatusResponse(BaseModel):
+    merchant_id: str
+    processed_operations: int
+    unresolved_conflicts: int
+    last_server_ack_at: datetime | None = None
+
+
+class SyncHistoryEntrySchema(BaseModel):
+    operation_id: str
+    entity_id: str
+    entity_type: str
+    operation_type: str
+    device_id: str
+    status: str
+    detail: str
+    server_ack_at: datetime

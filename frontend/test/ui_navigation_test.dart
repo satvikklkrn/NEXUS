@@ -1,0 +1,194 @@
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:idb_shim/idb_client_memory.dart';
+import 'package:vyapora/core/app_theme.dart';
+import 'package:vyapora/data/local/local_store_memory.dart';
+import 'package:vyapora/data/local/vyapora_db_indexeddb.dart';
+import 'package:vyapora/data/remote/sync_api_client.dart';
+import 'package:vyapora/data/sync/sync_engine.dart';
+import 'package:vyapora/domain/models/merchant_transaction.dart';
+import 'package:vyapora/domain/models/sync_models.dart';
+import 'package:vyapora/presentation/screens/home_shell.dart';
+import 'package:vyapora/presentation/state/merchant_controller.dart';
+import 'package:vyapora/presentation/state/workspace_controller.dart';
+
+class _FakeConnectivity implements Connectivity {
+  @override
+  Future<List<ConnectivityResult>> checkConnectivity() async =>
+      [ConnectivityResult.none];
+
+  @override
+  Stream<List<ConnectivityResult>> get onConnectivityChanged =>
+      const Stream.empty();
+}
+
+class _OfflineFakeApi implements SyncApiClient {
+  @override
+  Future<bool> checkHealth() async => false;
+
+  @override
+  Future<SyncPullResult> pullTransactions({
+    required String merchantId,
+    DateTime? since,
+  }) async {
+    return SyncPullResult(transactions: [], serverTime: DateTime.now().toUtc());
+  }
+
+  @override
+  Future<SyncPushResult> pushTransactions({
+    required String merchantId,
+    required List<MerchantTransaction> transactions,
+  }) async {
+    return SyncPushResult(
+      acceptedIds: [],
+      duplicateIds: [],
+      conflicts: [],
+      serverTime: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<MerchantTransaction> resolveConflict({
+    required String merchantId,
+    required String clientTxId,
+    required String strategy,
+    MerchantTransaction? clientRecord,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<RemoteChangesPayload> downloadChanges({
+    required String merchantId,
+    DateTime? cursor,
+    int limit = 100,
+  }) async {
+    return RemoteChangesPayload(
+      customers: [],
+      products: [],
+      sales: [],
+      payments: [],
+      stockMovements: [],
+      serverTime: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<List<EntityConflictRecord>> fetchConflicts({
+    required String merchantId,
+  }) async =>
+      [];
+
+  @override
+  Future<EntityConflictRecord> resolveEntityConflict({
+    required String merchantId,
+    required String conflictId,
+    required String strategy,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<List<OperationAckResult>> uploadOperations({
+    required String merchantId,
+    required List<OutboxOperation> operations,
+  }) async =>
+      [];
+}
+
+Future<WorkspaceController> _buildWorkspace() async {
+  final store = MemoryLocalStore();
+  final db = IndexedDbVyaporaDatabase(
+    dbName: 'ui_test_db',
+    idbFactory: newIdbFactoryMemory(),
+  );
+  final api = _OfflineFakeApi();
+  final engine = SyncEngine(
+    localStore: store,
+    apiClient: api,
+    merchantId: 'merchant-ui-test',
+  );
+  final merchant = MerchantController(
+    localStore: store,
+    apiClient: api,
+    syncEngine: engine,
+    connectivity: _FakeConnectivity(),
+  );
+  await merchant.init();
+  final workspace = WorkspaceController(
+    database: db,
+    merchantController: merchant,
+    connectivity: _FakeConnectivity(),
+  );
+  await workspace.init();
+  return workspace;
+}
+
+void main() {
+  testWidgets('Desktop Web layout renders and navigates without overflow', (tester) async {
+    tester.view.physicalSize = const Size(1280, 800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final workspace = await tester.runAsync(() async {
+      final w = await _buildWorkspace();
+      await w.addCustomer(name: 'Ramesh', phone: '+91 98765 00001');
+      await w.addProduct(
+        name: 'Rice',
+        sku: 'R-01',
+        category: 'Grains',
+        price: 500,
+        stockQty: 10,
+        lowStockThreshold: 3,
+        unit: 'bag',
+      );
+      return w;
+    });
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VyaPoraTheme.light(),
+        home: HomeShell(workspace: workspace!),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Quick Actions'), findsOneWidget);
+    expect(find.text('Billing'), findsOneWidget);
+    await tester.tap(find.text('Billing'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Select Products & Quantities'), findsOneWidget);
+
+    await tester.tap(find.text('Customers'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Customer Khata & Profiles'), findsOneWidget);
+
+    await tester.tap(find.text('Inventory'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('Inventory Management'), findsOneWidget);
+  });
+
+  testWidgets('Mobile Android layout renders bottom nav without overflow', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    final workspace = await tester.runAsync(_buildWorkspace);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: VyaPoraTheme.light(),
+        home: HomeShell(workspace: workspace!),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.text('Quick Actions'), findsOneWidget);
+
+    await tester.tap(find.text('More'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('More Modules'), findsOneWidget);
+    expect(find.text('Reports'), findsOneWidget);
+  });
+}

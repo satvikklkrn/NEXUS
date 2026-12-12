@@ -1,0 +1,555 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/app_theme.dart';
+import '../../domain/models/merchant_transaction.dart';
+import '../../domain/models/phase2_models.dart';
+import '../state/workspace_controller.dart';
+import '../widgets/fintech_widgets.dart';
+
+class CustomersScreen extends StatefulWidget {
+  const CustomersScreen({
+    super.key,
+    required this.workspace,
+    required this.isDesktop,
+  });
+
+  final WorkspaceController workspace;
+  final bool isDesktop;
+
+  @override
+  State<CustomersScreen> createState() => _CustomersScreenState();
+}
+
+class _CustomersScreenState extends State<CustomersScreen> {
+  String _query = '';
+  Customer? _selectedCustomer;
+
+  Future<void> _openCustomerForm([Customer? existing]) async {
+    final formKey = GlobalKey<FormState>();
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
+    final addressCtrl = TextEditingController(text: existing?.address ?? '');
+    final balCtrl = TextEditingController(text: '0');
+    final notesCtrl = TextEditingController(text: existing?.notes ?? '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(existing == null ? 'Add Customer' : 'Edit Customer'),
+        content: SizedBox(
+          width: 420,
+          child: Form(
+            key: formKey,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Customer Name *'),
+                    validator: (v) =>
+                        (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'Phone Number *'),
+                    validator: (v) => (v == null || v.trim().length < 7)
+                        ? 'Enter a valid phone number'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: addressCtrl,
+                    decoration: const InputDecoration(labelText: 'Address (optional)'),
+                  ),
+                  if (existing == null) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: balCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Opening Credit Balance (INR)',
+                        prefixText: '₹ ',
+                      ),
+                      validator: (v) {
+                        final parsed = double.tryParse((v ?? '').trim());
+                        if (parsed == null || parsed < 0) {
+                          return 'Enter 0 or a positive number';
+                        }
+                        return null;
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: notesCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(labelText: 'Notes'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(ctx).pop(true);
+              }
+            },
+            child: Text(existing == null ? 'Add Customer' : 'Save Changes'),
+          ),
+        ],
+      ),
+    );
+
+    if (saved != true || !mounted) return;
+    try {
+      if (existing == null) {
+        await widget.workspace.addCustomer(
+          name: nameCtrl.text,
+          phone: phoneCtrl.text,
+          address: addressCtrl.text,
+          openingBalance: double.tryParse(balCtrl.text.trim()) ?? 0.0,
+          notes: notesCtrl.text,
+        );
+      } else {
+        await widget.workspace.updateCustomer(
+          existing,
+          name: nameCtrl.text,
+          phone: phoneCtrl.text,
+          address: addressCtrl.text,
+          notes: notesCtrl.text,
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
+
+  Future<void> _deleteCustomer(Customer customer) async {
+    final ok = await confirmActionDialog(
+      context,
+      title: 'Delete Customer?',
+      message:
+          'Remove ${customer.name} from customer list? Transaction history will be preserved.',
+      confirmLabel: 'Delete',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    await widget.workspace.deleteCustomer(customer.id);
+    if (_selectedCustomer?.id == customer.id && mounted) {
+      setState(() => _selectedCustomer = null);
+    }
+  }
+
+  void _openProfileSheet(Customer customer) {
+    if (widget.isDesktop) {
+      setState(() => _selectedCustomer = customer);
+      return;
+    }
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        builder: (_, controller) => SingleChildScrollView(
+          controller: controller,
+          padding: const EdgeInsets.all(20),
+          child: _CustomerProfilePanel(
+            customer: customer,
+            transactions: widget.workspace.allTransactions
+                .where((t) => t.customerName == customer.name)
+                .toList(),
+            onEdit: () {
+              Navigator.of(ctx).pop();
+              _openCustomerForm(customer);
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final filtered = widget.workspace.customers.where((c) {
+      final q = _query.trim().toLowerCase();
+      if (q.isEmpty) return true;
+      return c.name.toLowerCase().contains(q) || c.phone.toLowerCase().contains(q);
+    }).toList();
+
+    final selected = _selectedCustomer != null
+        ? widget.workspace.customers
+            .where((c) => c.id == _selectedCustomer!.id)
+            .firstOrNull
+        : (filtered.isNotEmpty ? filtered.first : null);
+
+    return Padding(
+      padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SectionHeader(
+            title: 'Customer Khata & Profiles',
+            subtitle:
+                '${widget.workspace.customers.length} customers • Total due ${currency.format(widget.workspace.totalOutstandingCredit)}',
+            trailing: FilledButton.icon(
+              onPressed: () => _openCustomerForm(),
+              icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+              label: const Text('Add Customer'),
+            ),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            decoration: const InputDecoration(
+              hintText: 'Search customers by name or phone...',
+              prefixIcon: Icon(Icons.search),
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+          const SizedBox(height: 14),
+          Expanded(
+            child: filtered.isEmpty
+                ? EmptyStateCard(
+                    icon: Icons.people_outline_rounded,
+                    title: 'No matching customers',
+                    message:
+                        'Try a different search term or add a new customer to start tracking khata.',
+                    actionLabel: 'Add Customer',
+                    onAction: () => _openCustomerForm(),
+                  )
+                : widget.isDesktop
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            flex: 3,
+                            child: _CustomerList(
+                              customers: filtered,
+                              selectedId: selected?.id,
+                              currency: currency,
+                              onTap: (c) => setState(() => _selectedCustomer = c),
+                              onEdit: _openCustomerForm,
+                              onDelete: _deleteCustomer,
+                            ),
+                          ),
+                          const SizedBox(width: 16),
+                          if (selected != null)
+                            Expanded(
+                              flex: 2,
+                              child: SingleChildScrollView(
+                                child: Card(
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(20),
+                                    child: _CustomerProfilePanel(
+                                      customer: selected,
+                                      transactions: widget.workspace.allTransactions
+                                          .where(
+                                            (t) => t.customerName == selected.name,
+                                          )
+                                          .toList(),
+                                      onEdit: () => _openCustomerForm(selected),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      )
+                    : _CustomerList(
+                        customers: filtered,
+                        selectedId: null,
+                        currency: currency,
+                        onTap: _openProfileSheet,
+                        onEdit: _openCustomerForm,
+                        onDelete: _deleteCustomer,
+                      ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CustomerList extends StatelessWidget {
+  const _CustomerList({
+    required this.customers,
+    required this.selectedId,
+    required this.currency,
+    required this.onTap,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final List<Customer> customers;
+  final String? selectedId;
+  final NumberFormat currency;
+  final void Function(Customer) onTap;
+  final void Function(Customer) onEdit;
+  final void Function(Customer) onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView.separated(
+      itemCount: customers.length,
+      separatorBuilder: (_, __) => const SizedBox(height: 10),
+      itemBuilder: (context, index) {
+        final c = customers[index];
+        final isSelected = c.id == selectedId;
+        return Card(
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: isSelected
+                  ? VyaPoraTheme.primaryNavy
+                  : VyaPoraTheme.borderGrey,
+              width: isSelected ? 1.5 : 1,
+            ),
+          ),
+          child: ListTile(
+            onTap: () => onTap(c),
+            leading: CircleAvatar(
+              backgroundColor:
+                  VyaPoraTheme.primaryNavy.withValues(alpha: 0.1),
+              child: Text(
+                c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
+                style: const TextStyle(
+                  color: VyaPoraTheme.primaryNavy,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            title: Text(
+              c.name,
+              style: const TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(c.phone),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      currency.format(c.outstandingBalance),
+                      style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        color: c.outstandingBalance > 0
+                            ? VyaPoraTheme.warningAmber
+                            : VyaPoraTheme.accentTeal,
+                      ),
+                    ),
+                    const Text(
+                      'Outstanding',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: VyaPoraTheme.textMuted,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(width: 4),
+                IconButton(
+                  tooltip: 'Edit Customer',
+                  onPressed: () => onEdit(c),
+                  icon: const Icon(Icons.edit_outlined, size: 19),
+                ),
+                IconButton(
+                  tooltip: 'Delete Customer',
+                  onPressed: () => onDelete(c),
+                  icon: const Icon(Icons.delete_outline, size: 19),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _CustomerProfilePanel extends StatelessWidget {
+  const _CustomerProfilePanel({
+    required this.customer,
+    required this.transactions,
+    required this.onEdit,
+  });
+
+  final Customer customer;
+  final List<MerchantTransaction> transactions;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final creditHistory = transactions
+        .where((t) => t.txType == TxType.creditGiven)
+        .toList();
+    final paymentHistory = transactions
+        .where(
+          (t) =>
+              t.txType == TxType.creditReceived ||
+              (t.txType == TxType.sale && t.paymentMethod != 'credit'),
+        )
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    customer.name,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    customer.phone,
+                    style: const TextStyle(color: VyaPoraTheme.textMuted),
+                  ),
+                ],
+              ),
+            ),
+            OutlinedButton.icon(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              label: const Text('Edit'),
+            ),
+          ],
+        ),
+        if (customer.notes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            customer.notes,
+            style: const TextStyle(fontSize: 13, color: VyaPoraTheme.textMuted),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: VyaPoraTheme.surfaceBg,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: VyaPoraTheme.borderGrey),
+          ),
+          child: Wrap(
+            spacing: 20,
+            runSpacing: 12,
+            children: [
+              _StatCol('Outstanding', currency.format(customer.outstandingBalance)),
+              _StatCol('Credit Given', currency.format(customer.totalCreditGiven)),
+              _StatCol('Total Paid', currency.format(customer.totalPaid)),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text(
+          'Credit History',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        if (creditHistory.isEmpty)
+          const Text(
+            'No credit entries recorded.',
+            style: TextStyle(fontSize: 13, color: VyaPoraTheme.textMuted),
+          )
+        else
+          ...creditHistory.map(
+            (t) => ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text(t.notes.isEmpty ? 'Credit entry' : t.notes),
+              subtitle: Text(
+                DateFormat.yMMMd().add_jm().format(t.createdAt.toLocal()),
+              ),
+              trailing: Text(
+                currency.format(t.amount),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: VyaPoraTheme.warningAmber,
+                ),
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        const Text(
+          'Payment History',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        if (paymentHistory.isEmpty)
+          const Text(
+            'No payments recorded.',
+            style: TextStyle(fontSize: 13, color: VyaPoraTheme.textMuted),
+          )
+        else
+          ...paymentHistory.map(
+            (t) => ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              title: Text('${t.paymentMethod.toUpperCase()} • ${t.txType.label}'),
+              subtitle: Text(
+                DateFormat.yMMMd().add_jm().format(t.createdAt.toLocal()),
+              ),
+              trailing: Text(
+                currency.format(t.amount),
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  color: VyaPoraTheme.accentTeal,
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _StatCol extends StatelessWidget {
+  const _StatCol(this.label, this.value);
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11.5, color: VyaPoraTheme.textMuted),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+        ),
+      ],
+    );
+  }
+}
+

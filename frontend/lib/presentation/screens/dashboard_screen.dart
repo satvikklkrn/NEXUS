@@ -1,0 +1,476 @@
+import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
+
+import '../../core/app_theme.dart';
+import '../../domain/models/merchant_transaction.dart';
+import '../state/workspace_controller.dart';
+import '../widgets/cashflow_chart.dart';
+import '../widgets/fintech_widgets.dart';
+
+class DashboardScreen extends StatelessWidget {
+  const DashboardScreen({
+    super.key,
+    required this.workspace,
+    required this.isDesktop,
+    required this.onNewSale,
+    required this.onAddCustomer,
+    required this.onCollectPayment,
+    required this.onAddProduct,
+    required this.onOpenSync,
+    required this.onOpenInventory,
+    required this.onOpenCustomers,
+    required this.onOpenHistory,
+  });
+
+  final WorkspaceController workspace;
+  final bool isDesktop;
+  final VoidCallback onNewSale;
+  final VoidCallback onAddCustomer;
+  final VoidCallback onCollectPayment;
+  final VoidCallback onAddProduct;
+  final VoidCallback onOpenSync;
+  final VoidCallback onOpenInventory;
+  final VoidCallback onOpenCustomers;
+  final VoidCallback onOpenHistory;
+
+  @override
+  Widget build(BuildContext context) {
+    final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final isOnline = workspace.isNetworkAvailable && workspace.isServerAvailable;
+    final pendingSync = workspace.outboxPendingCount + workspace.outboxFailedCount;
+    final lowStock = workspace.lowStockProducts;
+    final recentTxs = workspace.allTransactions.take(5).toList();
+    final recentCustomers = workspace.customers.take(4).toList();
+
+    final kpiCards = [
+      MetricKpiCard(
+        title: "Today's Sales",
+        value: currency.format(workspace.todaysSales),
+        subtitle: 'Total sales: ${currency.format(workspace.totalSales)}',
+        icon: Icons.trending_up_rounded,
+        accentColor: VyaPoraTheme.accentTeal,
+        onTap: onOpenHistory,
+      ),
+      MetricKpiCard(
+        title: 'Outstanding Credit',
+        value: currency.format(workspace.totalOutstandingCredit),
+        subtitle: '${workspace.customers.where((c) => c.outstandingBalance > 0).length} customers due',
+        icon: Icons.account_balance_wallet_outlined,
+        accentColor: VyaPoraTheme.warningAmber,
+        onTap: onOpenCustomers,
+      ),
+      MetricKpiCard(
+        title: 'Payments Collected',
+        value: currency.format(workspace.totalPaymentsCollected),
+        subtitle: 'Cash, UPI & settlements',
+        icon: Icons.payments_outlined,
+        accentColor: VyaPoraTheme.primaryNavy,
+        onTap: onCollectPayment,
+      ),
+      MetricKpiCard(
+        title: 'Total Products',
+        value: '${workspace.products.length}',
+        subtitle: lowStock.isEmpty
+            ? 'All stock healthy'
+            : '${lowStock.length} low-stock alert${lowStock.length == 1 ? '' : 's'}',
+        icon: Icons.inventory_2_outlined,
+        accentColor: lowStock.isEmpty
+            ? VyaPoraTheme.successGreen
+            : VyaPoraTheme.dangerRed,
+        onTap: onOpenInventory,
+      ),
+    ];
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.all(isDesktop ? 24 : 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Store greeting & sync status strip
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        workspace.settings.businessName,
+                        style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w800,
+                          color: VyaPoraTheme.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Pending sync queue: $pendingSync • ${isOnline ? 'Cloud synced' : 'Working offline'}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: VyaPoraTheme.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      SyncStatusBadge(
+                        isOnline: isOnline,
+                        isSyncing: workspace.isSyncing,
+                        pendingCount: pendingSync,
+                        conflictCount: workspace.unresolvedConflictCount,
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: onOpenSync,
+                        icon: const Icon(Icons.sync, size: 17),
+                        label: const Text('Sync Center'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+
+          // Quick Actions
+          const SectionHeader(
+            title: 'Quick Actions',
+            subtitle: 'Fast merchant workflows on mobile and desktop',
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              FilledButton.icon(
+                onPressed: onNewSale,
+                icon: const Icon(Icons.point_of_sale_rounded, size: 18),
+                label: const Text('New Sale'),
+              ),
+              FilledButton.tonalIcon(
+                onPressed: onCollectPayment,
+                icon: const Icon(Icons.currency_rupee_rounded, size: 18),
+                label: const Text('Collect Payment'),
+              ),
+              OutlinedButton.icon(
+                onPressed: onAddCustomer,
+                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                label: const Text('Add Customer'),
+              ),
+              OutlinedButton.icon(
+                onPressed: onAddProduct,
+                icon: const Icon(Icons.add_box_outlined, size: 18),
+                label: const Text('Add Product'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+
+          // KPI Overview Grid
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final cols = constraints.maxWidth >= 1020
+                  ? 4
+                  : constraints.maxWidth >= 600
+                      ? 2
+                      : 2;
+              final ratio = constraints.maxWidth >= 1020
+                  ? 1.65
+                  : constraints.maxWidth >= 600
+                      ? 1.9
+                      : 1.18;
+              return GridView.count(
+                crossAxisCount: cols,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
+                childAspectRatio: ratio,
+                children: kpiCards,
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+
+          // Low-stock alert banner if any
+          if (lowStock.isNotEmpty && workspace.settings.lowStockAlertsEnabled) ...[
+            Card(
+              color: const Color(0xFFFFFBEB),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+                side: BorderSide(
+                  color: VyaPoraTheme.warningAmber.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.warning_amber_rounded,
+                      color: VyaPoraTheme.warningAmber,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Low-Stock Alert: ${lowStock.map((p) => '${p.name} (${p.stockQty} ${p.unit})').join(', ')}',
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: VyaPoraTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: onOpenInventory,
+                      child: const Text('Restock'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+          ],
+
+          // Analytics chart + Recent Customers
+          if (isDesktop)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: CashflowChart(
+                    sales: workspace.totalSales,
+                    expenses: workspace.totalExpenses,
+                    creditOutstanding: workspace.totalOutstandingCredit,
+                  ),
+                ),
+                const SizedBox(width: 16),
+                Expanded(
+                  flex: 2,
+                  child: _RecentCustomersCard(
+                    customers: recentCustomers,
+                    currency: currency,
+                    onViewAll: onOpenCustomers,
+                  ),
+                ),
+              ],
+            )
+          else ...[
+            CashflowChart(
+              sales: workspace.totalSales,
+              expenses: workspace.totalExpenses,
+              creditOutstanding: workspace.totalOutstandingCredit,
+            ),
+            const SizedBox(height: 16),
+            _RecentCustomersCard(
+              customers: recentCustomers,
+              currency: currency,
+              onViewAll: onOpenCustomers,
+            ),
+          ],
+          const SizedBox(height: 18),
+
+          // Recent Activity Table / List
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SectionHeader(
+                    title: 'Recent Activity',
+                    subtitle: 'Latest locally saved transactions',
+                    trailing: TextButton(
+                      onPressed: onOpenHistory,
+                      child: const Text('View All'),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  if (recentTxs.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 20),
+                      child: Center(
+                        child: Text('No recent activity recorded yet.'),
+                      ),
+                    )
+                  else if (isDesktop)
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: DataTable(
+                        columns: const [
+                          DataColumn(label: Text('Customer / Party')),
+                          DataColumn(label: Text('Type')),
+                          DataColumn(label: Text('Method')),
+                          DataColumn(label: Text('Amount')),
+                          DataColumn(label: Text('Sync')),
+                        ],
+                        rows: recentTxs
+                            .map(
+                              (tx) => DataRow(
+                                cells: [
+                                  DataCell(Text(tx.customerName)),
+                                  DataCell(Text(tx.txType.label)),
+                                  DataCell(Text(tx.paymentMethod.toUpperCase())),
+                                  DataCell(Text(currency.format(tx.amount))),
+                                  DataCell(_SyncStatusPill(status: tx.syncStatus)),
+                                ],
+                              ),
+                            )
+                            .toList(),
+                      ),
+                    )
+                  else
+                    Column(
+                      children: recentTxs
+                          .map(
+                            (tx) => ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                tx.customerName,
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                '${tx.txType.label} • ${tx.paymentMethod.toUpperCase()}',
+                              ),
+                              trailing: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                crossAxisAlignment: CrossAxisAlignment.end,
+                                children: [
+                                  Text(
+                                    currency.format(tx.amount),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  _SyncStatusPill(status: tx.syncStatus),
+                                ],
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _RecentCustomersCard extends StatelessWidget {
+  const _RecentCustomersCard({
+    required this.customers,
+    required this.currency,
+    required this.onViewAll,
+  });
+
+  final List customers;
+  final NumberFormat currency;
+  final VoidCallback onViewAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SectionHeader(
+              title: 'Recent Customers',
+              trailing: TextButton(
+                onPressed: onViewAll,
+                child: const Text('All'),
+              ),
+            ),
+            const SizedBox(height: 8),
+            if (customers.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: Text('No customers yet.')),
+              )
+            else
+              ...customers.map(
+                (c) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor:
+                        VyaPoraTheme.primaryNavy.withValues(alpha: 0.1),
+                    child: Text(
+                      c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
+                      style: const TextStyle(
+                        color: VyaPoraTheme.primaryNavy,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  title: Text(
+                    c.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(c.phone),
+                  trailing: Text(
+                    c.outstandingBalance > 0
+                        ? currency.format(c.outstandingBalance)
+                        : 'Settled',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: c.outstandingBalance > 0
+                          ? VyaPoraTheme.warningAmber
+                          : VyaPoraTheme.accentTeal,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SyncStatusPill extends StatelessWidget {
+  const _SyncStatusPill({required this.status});
+
+  final SyncStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color color = switch (status) {
+      SyncStatus.synced => VyaPoraTheme.accentTeal,
+      SyncStatus.pending => VyaPoraTheme.warningAmber,
+      SyncStatus.conflict => VyaPoraTheme.dangerRed,
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Text(
+        status.value,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: color,
+        ),
+      ),
+    );
+  }
+}
+

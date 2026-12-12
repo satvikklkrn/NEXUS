@@ -84,6 +84,44 @@ class _FakeSyncApiClient implements SyncApiClient {
     }
     return serverDb[clientTxId]!;
   }
+
+  @override
+  Future<RemoteChangesPayload> downloadChanges({
+    required String merchantId,
+    DateTime? cursor,
+    int limit = 100,
+  }) async {
+    return RemoteChangesPayload(
+      customers: [],
+      products: [],
+      sales: [],
+      payments: [],
+      stockMovements: [],
+      serverTime: DateTime.now().toUtc(),
+    );
+  }
+
+  @override
+  Future<List<EntityConflictRecord>> fetchConflicts({
+    required String merchantId,
+  }) async =>
+      [];
+
+  @override
+  Future<EntityConflictRecord> resolveEntityConflict({
+    required String merchantId,
+    required String conflictId,
+    required String strategy,
+  }) {
+    throw UnimplementedError();
+  }
+
+  @override
+  Future<List<OperationAckResult>> uploadOperations({
+    required String merchantId,
+    required List<OutboxOperation> operations,
+  }) async =>
+      [];
 }
 
 void main() {
