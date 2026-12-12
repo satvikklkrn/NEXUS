@@ -338,6 +338,471 @@ class SqliteVyaporaDatabase implements VyaporaDatabase {
       _db = null;
     }
   }
+
+  @override
+  Future<RemoteApplyResult> applyRemoteChanges({
+    required List<Map<String, dynamic>> customers,
+    required List<Map<String, dynamic>> products,
+    required List<Map<String, dynamic>> sales,
+    required List<Map<String, dynamic>> payments,
+    required List<Map<String, dynamic>> stockMovements,
+  }) async {
+    final db = await database;
+    final protectedCustomers = <String>{};
+    final protectedProducts = <String>{};
+    final protectedTxs = <String>{};
+    final localOutboxOps = <String>{};
+
+    final outboxRows = await db.query('sync_outbox');
+    for (final row in outboxRows) {
+      localOutboxOps.add(row['operation_id'] as String);
+      final status = row['status'] as String? ?? 'pending';
+      if (status == OutboxStatus.synced.value) continue;
+      final entityId = row['entity_id'] as String;
+      final entityType = row['entity_type'] as String;
+      final payload = Map<String, dynamic>.from(
+        jsonDecode(row['payload_json'] as String) as Map,
+      );
+      if (entityType == 'customer') {
+        protectedCustomers.add(entityId);
+      } else if (entityType == 'product') {
+        protectedProducts.add(entityId);
+      } else if (entityType == 'sale') {
+        protectedTxs.add(entityId);
+        final cid = payload['customer_id'];
+        if (cid is String && cid.isNotEmpty) protectedCustomers.add(cid);
+        final items = payload['items'];
+        if (items is List) {
+          for (final item in items) {
+            if (item is Map && item['product_id'] is String) {
+              protectedProducts.add(item['product_id'] as String);
+            }
+          }
+        }
+      } else if (entityType == 'payment') {
+        protectedTxs.add(entityId);
+        final cid = payload['customer_id'];
+        if (cid is String && cid.isNotEmpty) protectedCustomers.add(cid);
+      } else if (entityType == 'stock_movement') {
+        protectedTxs.add(entityId);
+        final pid = payload['product_id'];
+        if (pid is String && pid.isNotEmpty) protectedProducts.add(pid);
+      } else if (entityType == 'reversal') {
+        protectedTxs.add(entityId);
+        final targetId = payload['target_transaction_id'];
+        if (targetId is String && targetId.isNotEmpty) {
+          protectedTxs.add(targetId);
+        }
+      }
+    }
+
+    final conflictRows = await db.query(
+      'entity_conflicts',
+      where: 'resolution_status = ?',
+      whereArgs: ['unresolved'],
+    );
+    for (final c in conflictRows) {
+      final et = c['entity_type'] as String;
+      final eid = c['entity_id'] as String;
+      if (et == 'customer') protectedCustomers.add(eid);
+      if (et == 'product') protectedProducts.add(eid);
+    }
+
+    var appliedCount = 0;
+    var skippedCount = 0;
+    final errors = <String>[];
+
+    await db.transaction((txn) async {
+      // 1. Customers
+      for (final raw in customers) {
+        final id = raw['id']?.toString() ?? '';
+        final name = raw['name']?.toString().trim() ?? '';
+        final phone = raw['phone']?.toString().trim() ?? '';
+        if (id.isEmpty || name.isEmpty) {
+          errors.add('Remote customer missing required id or name.');
+          continue;
+        }
+        if (protectedCustomers.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final existingRows = await txn.query(
+          'customers',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        final remoteVer = (raw['version'] as num?)?.toInt() ?? 1;
+        final createdAt = raw['created_at']?.toString() ??
+            DateTime.now().toUtc().toIso8601String();
+        final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+
+        if (existingRows.isNotEmpty) {
+          final existing = Customer.fromMap(existingRows.first);
+          if (existing.version > remoteVer) {
+            skippedCount++;
+            continue;
+          }
+          await txn.update(
+            'customers',
+            {
+              'id': id,
+              'name': name,
+              'phone': phone,
+              'address': (raw['address'] as String?) ?? existing.address,
+              'total_credit':
+                  (raw['total_credit'] as num?)?.toDouble() ?? existing.totalCreditGiven,
+              'total_paid':
+                  (raw['total_paid'] as num?)?.toDouble() ?? existing.totalPaid,
+              'outstanding_balance':
+                  (raw['outstanding_balance'] as num?)?.toDouble() ??
+                      existing.outstandingBalance,
+              'notes': (raw['notes'] as String?) ?? existing.notes,
+              'version': remoteVer,
+              'due_date': raw['due_date']?.toString() ??
+                  existing.dueDate?.toUtc().toIso8601String(),
+              'created_at': existing.createdAt.toUtc().toIso8601String(),
+              'updated_at': updatedAt,
+              'last_activity_at':
+                  raw['last_activity_at']?.toString() ?? updatedAt,
+            },
+            where: 'id = ?',
+            whereArgs: [id],
+          );
+        } else {
+          await txn.insert(
+            'customers',
+            {
+              'id': id,
+              'name': name,
+              'phone': phone,
+              'address': (raw['address'] as String?) ?? '',
+              'total_credit': (raw['total_credit'] as num?)?.toDouble() ?? 0.0,
+              'total_paid': (raw['total_paid'] as num?)?.toDouble() ?? 0.0,
+              'outstanding_balance':
+                  (raw['outstanding_balance'] as num?)?.toDouble() ?? 0.0,
+              'notes': (raw['notes'] as String?) ?? '',
+              'version': remoteVer,
+              'due_date': raw['due_date']?.toString(),
+              'created_at': createdAt,
+              'updated_at': updatedAt,
+              'last_activity_at':
+                  raw['last_activity_at']?.toString() ?? updatedAt,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+        appliedCount++;
+      }
+
+      // 2. Products
+      for (final raw in products) {
+        final id = raw['id']?.toString() ?? '';
+        final name = raw['name']?.toString().trim() ?? '';
+        final priceNum = raw['selling_price'] as num?;
+        if (id.isEmpty || name.isEmpty || priceNum == null) {
+          errors.add('Remote product missing required id, name, or selling_price.');
+          continue;
+        }
+        if (protectedProducts.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final existingRows = await txn.query(
+          'inventory',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        final remoteVer = (raw['version'] as num?)?.toInt() ?? 1;
+        if (existingRows.isNotEmpty) {
+          final existing = Product.fromMap(existingRows.first);
+          if (existing.version > remoteVer) {
+            skippedCount++;
+            continue;
+          }
+        }
+        final createdAt = raw['created_at']?.toString() ??
+            DateTime.now().toUtc().toIso8601String();
+        final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+        await txn.insert(
+          'inventory',
+          {
+            'id': id,
+            'name': name,
+            'sku': (raw['sku'] as String?) ?? '',
+            'category': (raw['category'] as String?) ?? 'General',
+            'selling_price': priceNum.toDouble(),
+            'purchase_price': (raw['purchase_price'] as num?)?.toDouble(),
+            'current_stock': (raw['current_stock'] as num?)?.toInt() ?? 0,
+            'low_stock_threshold':
+                (raw['low_stock_threshold'] as num?)?.toInt() ?? 5,
+            'unit': (raw['unit'] as String?) ?? 'unit',
+            'version': remoteVer,
+            'created_at': createdAt,
+            'updated_at': updatedAt,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        appliedCount++;
+      }
+
+      // 3. Sales
+      for (final raw in sales) {
+        final id = raw['id']?.toString() ?? '';
+        final txType = raw['tx_type']?.toString() ?? '';
+        final totalNum = raw['total_amount'] as num?;
+        final createdAt = raw['created_at']?.toString() ?? '';
+        if (id.isEmpty || txType.isEmpty || totalNum == null || createdAt.isEmpty) {
+          errors.add('Remote sale missing required fields.');
+          continue;
+        }
+        if (txType != 'cash_sale' &&
+            txType != 'credit_sale' &&
+            txType != 'reversal') {
+          errors.add('Unsupported remote sale tx_type "$txType" for $id.');
+          continue;
+        }
+        if (protectedTxs.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final customerId = raw['customer_id']?.toString();
+        var customerName = 'Walk-in Customer';
+        if (customerId != null && customerId.isNotEmpty) {
+          final cRows = await txn.query(
+            'customers',
+            where: 'id = ?',
+            whereArgs: [customerId],
+            limit: 1,
+          );
+          if (cRows.isEmpty) {
+            errors.add(
+              'Referential integrity error: sale $id references missing customer $customerId.',
+            );
+            continue;
+          }
+          customerName = cRows.first['name'] as String;
+        }
+
+        final existingTx = await txn.query(
+          'local_transactions',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existingTx.isNotEmpty) {
+          if (existingTx.first['sync_status'] != 'synced') {
+            await txn.update(
+              'local_transactions',
+              {'sync_status': 'synced'},
+              where: 'id = ?',
+              whereArgs: [id],
+            );
+            appliedCount++;
+          } else {
+            skippedCount++;
+          }
+          continue;
+        }
+
+        final itemDetails = (raw['item_details'] as String?) ?? '';
+        await txn.insert(
+          'local_transactions',
+          {
+            'id': id,
+            'tx_type': txType,
+            'customer_id': customerId,
+            'customer_name': customerName,
+            'item_details': itemDetails,
+            'total_amount': totalNum.toDouble(),
+            'payment_amount': (raw['payment_amount'] as num?)?.toDouble() ?? 0.0,
+            'payment_method': (raw['payment_method'] as String?) ?? 'cash',
+            'timestamp': createdAt,
+            'notes': (raw['notes'] as String?) ?? '',
+            'sync_status': 'synced',
+            'submission_id': null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        if (txType == 'reversal') {
+          final m = RegExp(r'^Reversal of ([^:]+):').firstMatch(itemDetails);
+          if (m != null) {
+            final targetId = m.group(1)!;
+            final existingRev = await txn.query(
+              'transaction_history',
+              where: 'related_transaction_id = ? AND action_type = ?',
+              whereArgs: [targetId, 'transaction_reversed'],
+              limit: 1,
+            );
+            if (existingRev.isEmpty) {
+              await txn.insert('transaction_history', {
+                'id': _uuid.v4(),
+                'related_transaction_id': targetId,
+                'action_type': 'transaction_reversed',
+                'previous_value': '${totalNum.toDouble()}',
+                'new_value': '0.0',
+                'timestamp': createdAt,
+                'related_entity_id': customerId ?? '',
+                'description': 'Synced reversal $id: ${(raw['notes'] as String?) ?? ''}',
+              });
+            }
+          }
+        }
+        appliedCount++;
+      }
+
+      // 4. Payments
+      for (final raw in payments) {
+        final id = raw['id']?.toString() ?? '';
+        final customerId = raw['customer_id']?.toString() ?? '';
+        final amountNum = raw['amount'] as num?;
+        final createdAt = raw['created_at']?.toString() ?? '';
+        if (id.isEmpty ||
+            customerId.isEmpty ||
+            amountNum == null ||
+            createdAt.isEmpty) {
+          errors.add('Remote payment missing required fields.');
+          continue;
+        }
+        if (protectedTxs.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final cRows = await txn.query(
+          'customers',
+          where: 'id = ?',
+          whereArgs: [customerId],
+          limit: 1,
+        );
+        if (cRows.isEmpty) {
+          errors.add(
+            'Referential integrity error: payment $id references missing customer $customerId.',
+          );
+          continue;
+        }
+        final customerName = cRows.first['name'] as String;
+        final existingTx = await txn.query(
+          'local_transactions',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existingTx.isNotEmpty) {
+          if (existingTx.first['sync_status'] != 'synced') {
+            await txn.update(
+              'local_transactions',
+              {'sync_status': 'synced'},
+              where: 'id = ?',
+              whereArgs: [id],
+            );
+            appliedCount++;
+          } else {
+            skippedCount++;
+          }
+          continue;
+        }
+        final method = (raw['payment_method'] as String?) ?? 'cash';
+        final amount = amountNum.toDouble();
+        await txn.insert(
+          'local_transactions',
+          {
+            'id': id,
+            'tx_type': LocalTxType.payment.value,
+            'customer_id': customerId,
+            'customer_name': customerName,
+            'item_details': 'Payment (${method.toUpperCase()})',
+            'total_amount': amount,
+            'payment_amount': amount,
+            'payment_method': method,
+            'timestamp': createdAt,
+            'notes': (raw['notes'] as String?) ?? 'Payment collected',
+            'sync_status': 'synced',
+            'submission_id': null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        appliedCount++;
+      }
+
+      // 5. Stock movements (manual adjustments only; sale/reversal deductions already tracked on products)
+      for (final raw in stockMovements) {
+        final id = raw['id']?.toString() ?? '';
+        final productId = raw['product_id']?.toString() ?? '';
+        final deltaNum = raw['delta_qty'] as num?;
+        final createdAt = raw['created_at']?.toString() ?? '';
+        final opId = raw['operation_id']?.toString() ?? '';
+        final reason = (raw['reason'] as String?) ?? '';
+        if (id.isEmpty ||
+            productId.isEmpty ||
+            deltaNum == null ||
+            createdAt.isEmpty) {
+          errors.add('Remote stock movement missing required fields.');
+          continue;
+        }
+        if (localOutboxOps.contains(opId) ||
+            (opId.contains(':') &&
+                (reason.startsWith('Sale ') || reason.startsWith('Reversal ')))) {
+          skippedCount++;
+          continue;
+        }
+        if (protectedTxs.contains(id)) {
+          skippedCount++;
+          continue;
+        }
+        final pRows = await txn.query(
+          'inventory',
+          where: 'id = ?',
+          whereArgs: [productId],
+          limit: 1,
+        );
+        if (pRows.isEmpty) {
+          errors.add(
+            'Referential integrity error: stock movement $id references missing product $productId.',
+          );
+          continue;
+        }
+        final prod = Product.fromMap(pRows.first);
+        final existingTx = await txn.query(
+          'local_transactions',
+          where: 'id = ?',
+          whereArgs: [id],
+          limit: 1,
+        );
+        if (existingTx.isNotEmpty) {
+          skippedCount++;
+          continue;
+        }
+        final delta = deltaNum.toInt();
+        await txn.insert(
+          'local_transactions',
+          {
+            'id': id,
+            'tx_type': LocalTxType.stockAdjustment.value,
+            'customer_id': null,
+            'customer_name': prod.name,
+            'item_details':
+                '${prod.name} (${delta >= 0 ? '+$delta' : '$delta'} ${prod.unit})',
+            'total_amount': 0.0,
+            'payment_amount': 0.0,
+            'payment_method': 'stock',
+            'timestamp': createdAt,
+            'notes': reason.isEmpty ? 'Synced stock adjustment' : reason,
+            'sync_status': 'synced',
+            'submission_id': null,
+          },
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        appliedCount++;
+      }
+    });
+
+    return RemoteApplyResult(
+      appliedCount: appliedCount,
+      skippedCount: skippedCount,
+      errors: errors,
+    );
+  }
 }
 
 class _SqliteCustomerRepo implements CustomerRepository {
@@ -1053,6 +1518,17 @@ class _SqliteTransactionRepo implements TransactionRepository {
   }
 
   @override
+  Future<void> updateSyncStatus(String transactionId, String syncStatus) async {
+    final db = await owner.database;
+    await db.update(
+      'local_transactions',
+      {'sync_status': syncStatus},
+      where: 'id = ?',
+      whereArgs: [transactionId],
+    );
+  }
+
+  @override
   Future<LocalTransaction> reverseTransaction({
     required String transactionId,
     required String reason,
@@ -1065,15 +1541,10 @@ class _SqliteTransactionRepo implements TransactionRepository {
     if (orig.txType == LocalTxType.reversal) {
       throw StateError('Cannot reverse a reversal transaction.');
     }
-
-    final existingReversal = await db.query(
-      'transaction_history',
-      where: 'related_transaction_id = ? AND action_type = ?',
-      whereArgs: [transactionId, 'transaction_reversed'],
-      limit: 1,
-    );
-    if (existingReversal.isNotEmpty) {
-      throw StateError('Transaction $transactionId has already been reversed.');
+    if (orig.txType == LocalTxType.stockAdjustment) {
+      throw StateError(
+        'Stock adjustments cannot be reversed directly; record a counter-adjustment instead.',
+      );
     }
 
     final now = DateTime.now().toUtc();
@@ -1093,7 +1564,89 @@ class _SqliteTransactionRepo implements TransactionRepository {
     );
 
     await db.transaction((txn) async {
+      final existingReversal = await txn.query(
+        'transaction_history',
+        where: 'related_transaction_id = ? AND action_type = ?',
+        whereArgs: [transactionId, 'transaction_reversed'],
+        limit: 1,
+      );
+      if (existingReversal.isNotEmpty) {
+        throw StateError('Transaction $transactionId has already been reversed.');
+      }
+
       await txn.insert('local_transactions', reversal.toMap());
+
+      // Restore stock exactly once if reversing a sale
+      if (orig.txType == LocalTxType.creditSale ||
+          orig.txType == LocalTxType.cashSale) {
+        final restoreByProduct = <String, int>{};
+        final deductionRows = await txn.query(
+          'transaction_history',
+          where: 'related_transaction_id = ? AND action_type = ?',
+          whereArgs: [transactionId, 'sale_stock_deduction'],
+        );
+        for (final row in deductionRows) {
+          final prodId = (row['related_entity_id'] as String?) ?? '';
+          final prev = int.tryParse((row['previous_value'] as String?) ?? '');
+          final next = int.tryParse((row['new_value'] as String?) ?? '');
+          if (prodId.isNotEmpty && prev != null && next != null && prev > next) {
+            restoreByProduct[prodId] =
+                (restoreByProduct[prodId] ?? 0) + (prev - next);
+          }
+        }
+        if (restoreByProduct.isEmpty) {
+          final outboxRows = await txn.query(
+            'sync_outbox',
+            where: 'entity_id = ? AND entity_type = ?',
+            whereArgs: [transactionId, 'sale'],
+            limit: 1,
+          );
+          if (outboxRows.isNotEmpty) {
+            final payload = jsonDecode(outboxRows.first['payload_json'] as String)
+                as Map<String, dynamic>;
+            final items = payload['items'];
+            if (items is List) {
+              for (final item in items) {
+                if (item is Map && item['product_id'] is String) {
+                  final pid = item['product_id'] as String;
+                  final qty = (item['quantity'] as num?)?.toInt() ?? 0;
+                  if (qty > 0) {
+                    restoreByProduct[pid] = (restoreByProduct[pid] ?? 0) + qty;
+                  }
+                }
+              }
+            }
+          }
+        }
+        for (final entry in restoreByProduct.entries) {
+          final prodRows = await txn.query(
+            'inventory',
+            where: 'id = ?',
+            whereArgs: [entry.key],
+            limit: 1,
+          );
+          if (prodRows.isEmpty) continue;
+          final current = Product.fromMap(prodRows.first);
+          final restoredQty = current.stockQty + entry.value;
+          await txn.update(
+            'inventory',
+            current.copyWith(stockQty: restoredQty, updatedAt: now).toMap(),
+            where: 'id = ?',
+            whereArgs: [current.id],
+          );
+          await txn.insert('transaction_history', {
+            'id': owner._uuid.v4(),
+            'related_transaction_id': reversalId,
+            'action_type': 'reversal_stock_restoration',
+            'previous_value': '${current.stockQty}',
+            'new_value': '$restoredQty',
+            'timestamp': now.toIso8601String(),
+            'related_entity_id': current.id,
+            'description':
+                'Restored ${entry.value} ${current.unit} of ${current.name} from reversal of ${orig.id}',
+          });
+        }
+      }
 
       if (orig.customerId != null) {
         final custRows = await txn.query(
@@ -1106,7 +1659,8 @@ class _SqliteTransactionRepo implements TransactionRepository {
           final c = Customer.fromMap(custRows.first);
           var nextCredit = c.totalCreditGiven;
           var nextPaid = c.totalPaid;
-          if (orig.txType == LocalTxType.creditSale) {
+          if (orig.txType == LocalTxType.creditSale ||
+              orig.txType == LocalTxType.cashSale) {
             final creditPortion = MoneyMath.clampZero(
               MoneyMath.subtract(orig.totalAmount, orig.paymentAmount),
             );
@@ -1169,13 +1723,28 @@ class _SqliteTransactionRepo implements TransactionRepository {
   @override
   Future<DashboardSummary> getDashboardSummary() async {
     final txs = await getAll();
+    final history = await owner.history.getHistory();
+    final reversedIds = <String>{
+      for (final h in history)
+        if (h.actionType == 'transaction_reversed' &&
+            h.relatedTransactionId.isNotEmpty)
+          h.relatedTransactionId,
+      for (final t in txs)
+        if (t.txType == LocalTxType.reversal)
+          ...?(() {
+            final m = RegExp(r'^Reversal of ([^:]+):').firstMatch(t.itemDetails);
+            return m != null ? [m.group(1)!] : null;
+          })(),
+    };
     final customers = await owner.customers.getAll();
     final products = await owner.inventory.getAll();
     final now = DateTime.now();
 
     final salesTxs = txs.where(
       (t) =>
-          t.txType == LocalTxType.cashSale || t.txType == LocalTxType.creditSale,
+          !reversedIds.contains(t.id) &&
+          (t.txType == LocalTxType.cashSale ||
+              t.txType == LocalTxType.creditSale),
     );
 
     final todaysSales = salesTxs
@@ -1185,23 +1754,26 @@ class _SqliteTransactionRepo implements TransactionRepository {
               local.month == now.month &&
               local.day == now.day;
         })
-        .fold<double>(0.0, (sum, t) => sum + t.totalAmount);
+        .fold<double>(0.0, (sum, t) => MoneyMath.add(sum, t.totalAmount));
 
-    final totalSales =
-        salesTxs.fold<double>(0.0, (sum, t) => sum + t.totalAmount);
+    final totalSales = salesTxs.fold<double>(
+      0.0,
+      (sum, t) => MoneyMath.add(sum, t.totalAmount),
+    );
 
     final totalCollected = txs
         .where(
           (t) =>
-              t.txType == LocalTxType.payment ||
-              t.txType == LocalTxType.cashSale ||
-              t.txType == LocalTxType.creditSale,
+              !reversedIds.contains(t.id) &&
+              (t.txType == LocalTxType.payment ||
+                  t.txType == LocalTxType.cashSale ||
+                  t.txType == LocalTxType.creditSale),
         )
-        .fold<double>(0.0, (sum, t) => sum + t.paymentAmount);
+        .fold<double>(0.0, (sum, t) => MoneyMath.add(sum, t.paymentAmount));
 
     final totalDue = customers.fold<double>(
       0.0,
-      (sum, c) => sum + c.outstandingBalance,
+      (sum, c) => MoneyMath.add(sum, c.outstandingBalance),
     );
 
     return DashboardSummary(

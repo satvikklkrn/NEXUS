@@ -13,10 +13,16 @@ class BillingScreen extends StatefulWidget {
     super.key,
     required this.workspace,
     required this.isDesktop,
+    this.initialCustomerId,
+    this.onGoToCustomers,
+    this.onGoToInventory,
   });
 
   final WorkspaceController workspace;
   final bool isDesktop;
+  final String? initialCustomerId;
+  final VoidCallback? onGoToCustomers;
+  final VoidCallback? onGoToInventory;
 
   @override
   State<BillingScreen> createState() => _BillingScreenState();
@@ -26,16 +32,34 @@ class _BillingScreenState extends State<BillingScreen> {
   final _formKey = GlobalKey<FormState>();
   final _paidCtrl = TextEditingController();
   final _notesCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
 
   String? _selectedCustomerId;
+  String _productQuery = '';
   final Map<String, int> _cart = {};
   String _paymentMode = 'cash'; // cash | upi | credit | partial
   bool _submitting = false;
 
   @override
+  void initState() {
+    super.initState();
+    _selectedCustomerId = widget.initialCustomerId;
+  }
+
+  @override
+  void didUpdateWidget(covariant BillingScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCustomerId != null &&
+        widget.initialCustomerId != oldWidget.initialCustomerId) {
+      _selectedCustomerId = widget.initialCustomerId;
+    }
+  }
+
+  @override
   void dispose() {
     _paidCtrl.dispose();
     _notesCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -143,17 +167,38 @@ class _BillingScreenState extends State<BillingScreen> {
     final products = widget.workspace.products;
 
     if (customers.isEmpty || products.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.all(24),
-        child: EmptyStateCard(
-          icon: Icons.point_of_sale_rounded,
-          title: 'Setup Required for Billing',
-          message: 'Add at least one customer and one product before creating a bill.',
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: EmptyStateCard(
+            icon: Icons.point_of_sale_rounded,
+            title: 'Setup Required for Billing',
+            message: customers.isEmpty
+                ? 'Add your first customer before creating a bill.'
+                : 'Add at least one item in Inventory before creating a bill.',
+            actionLabel:
+                customers.isEmpty ? 'Add Customer' : 'Add Item in Inventory',
+            onAction: customers.isEmpty
+                ? widget.onGoToCustomers
+                : widget.onGoToInventory,
+          ),
         ),
       );
     }
 
-    _selectedCustomerId ??= customers.first.id;
+    final filteredProducts = products.where((p) {
+      final q = _productQuery.trim().toLowerCase();
+      if (q.isEmpty) return true;
+      return p.name.toLowerCase().contains(q) ||
+          p.category.toLowerCase().contains(q) ||
+          p.sku.toLowerCase().contains(q);
+    }).toList();
+
+    final resolvedCustomerId =
+        customers.any((c) => c.id == _selectedCustomerId)
+            ? _selectedCustomerId!
+            : customers.first.id;
+    _selectedCustomerId = resolvedCustomerId;
 
     final productSelector = Card(
       child: Padding(
@@ -162,71 +207,97 @@ class _BillingScreenState extends State<BillingScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SectionHeader(
-              title: 'Select Products & Quantities',
-              subtitle: 'Tap + to add items to the current bill',
+              title: '1. Choose Items for Bill',
+              subtitle: 'Search and tap + to add quantities',
             ),
             const SizedBox(height: 12),
-            ...products.map((p) {
-              final qty = _cart[p.id] ?? 0;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: qty > 0
-                        ? VyaPoraTheme.primaryNavy.withValues(alpha: 0.04)
-                        : VyaPoraTheme.surfaceBg,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
+            TextField(
+              decoration: const InputDecoration(
+                hintText: 'Search item by name or category...',
+                prefixIcon: Icon(Icons.search),
+              ),
+              onChanged: (v) => setState(() => _productQuery = v),
+            ),
+            const SizedBox(height: 12),
+            if (filteredProducts.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(child: Text('No items match your search.')),
+              )
+            else
+              ...filteredProducts.map((p) {
+                final qty = _cart[p.id] ?? 0;
+                final outOfStock = p.stockQty <= 0;
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
                       color: qty > 0
-                          ? VyaPoraTheme.primaryNavy
-                          : VyaPoraTheme.borderGrey,
+                          ? VyaPoraTheme.primaryNavy.withValues(alpha: 0.05)
+                          : Theme.of(context).scaffoldBackgroundColor,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: qty > 0
+                            ? VyaPoraTheme.primaryNavy
+                            : VyaPoraTheme.borderGrey,
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                p.name,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                outOfStock
+                                    ? '${currency.format(p.price)} / ${p.unit} • Out of stock'
+                                    : '${currency.format(p.price)} / ${p.unit} • ${p.stockQty} left',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: outOfStock
+                                      ? VyaPoraTheme.dangerRed
+                                      : VyaPoraTheme.textMuted,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton.filledTonal(
+                          tooltip: 'Decrease quantity',
+                          onPressed: qty > 0 ? () => _setQty(p, qty - 1) : null,
+                          icon: const Icon(Icons.remove_rounded),
+                        ),
+                        SizedBox(
+                          width: 34,
+                          child: Text(
+                            '$qty',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        IconButton.filledTonal(
+                          tooltip: 'Increase quantity',
+                          onPressed: outOfStock ? null : () => _setQty(p, qty + 1),
+                          icon: const Icon(Icons.add_rounded),
+                        ),
+                      ],
                     ),
                   ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              p.name,
-                              style: const TextStyle(fontWeight: FontWeight.w700),
-                            ),
-                            Text(
-                              '${currency.format(p.price)} / ${p.unit} • Stock: ${p.stockQty}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: VyaPoraTheme.textMuted,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: qty > 0 ? () => _setQty(p, qty - 1) : null,
-                        icon: const Icon(Icons.remove_circle_outline),
-                      ),
-                      SizedBox(
-                        width: 30,
-                        child: Text(
-                          '$qty',
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(fontWeight: FontWeight.w800),
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => _setQty(p, qty + 1),
-                        icon: const Icon(
-                          Icons.add_circle_outline,
-                          color: VyaPoraTheme.primaryNavy,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              );
-            }),
+                );
+              }),
           ],
         ),
       ),
@@ -240,10 +311,11 @@ class _BillingScreenState extends State<BillingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(title: 'Customer & Payment'),
+              const SectionHeader(title: '2. Customer & Payment'),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                initialValue: _selectedCustomerId,
+                key: ValueKey('billing_customer_$resolvedCustomerId'),
+                initialValue: resolvedCustomerId,
                 isExpanded: true,
                 decoration: const InputDecoration(labelText: 'Select Customer'),
                 items: customers
@@ -257,18 +329,22 @@ class _BillingScreenState extends State<BillingScreen> {
                       ),
                     )
                     .toList(),
+                validator: (v) =>
+                    (v == null || !customers.any((c) => c.id == v))
+                        ? 'Select a valid customer'
+                        : null,
                 onChanged: (v) => setState(() => _selectedCustomerId = v),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 initialValue: _paymentMode,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Payment Mode'),
+                decoration: const InputDecoration(labelText: 'How is Customer Paying?'),
                 items: const [
-                  DropdownMenuItem(value: 'cash', child: Text('Full Cash')),
-                  DropdownMenuItem(value: 'upi', child: Text('Full UPI')),
-                  DropdownMenuItem(value: 'credit', child: Text('Full Credit (Khata)')),
-                  DropdownMenuItem(value: 'partial', child: Text('Partial Payment')),
+                  DropdownMenuItem(value: 'cash', child: Text('Paid in Cash (Full)')),
+                  DropdownMenuItem(value: 'upi', child: Text('Paid via UPI (Full)')),
+                  DropdownMenuItem(value: 'credit', child: Text('Add to Customer Khata (Credit)')),
+                  DropdownMenuItem(value: 'partial', child: Text('Part Cash/UPI + Rest on Khata')),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _paymentMode = v);
@@ -319,7 +395,10 @@ class _BillingScreenState extends State<BillingScreen> {
                 child: FilledButton.icon(
                   onPressed: _submitting ? null : _submitBill,
                   icon: const Icon(Icons.check_circle_outline),
-                  label: Text(_submitting ? 'Saving...' : 'Complete Bill'),
+                  label: Text(
+                    _submitting ? 'Saving Bill...' : 'Save & Complete Bill',
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                  ),
                 ),
               ),
             ],
@@ -328,24 +407,80 @@ class _BillingScreenState extends State<BillingScreen> {
       ),
     );
 
-    return SingleChildScrollView(
-      padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
-      child: widget.isDesktop
-          ? Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    if (widget.isDesktop) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.all(24),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 3, child: productSelector),
+            const SizedBox(width: 16),
+            Expanded(flex: 2, child: summaryPanel),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: SingleChildScrollView(
+            controller: _scrollCtrl,
+            padding: const EdgeInsets.all(16),
+            child: Column(
               children: [
-                Expanded(flex: 3, child: productSelector),
-                const SizedBox(width: 16),
-                Expanded(flex: 2, child: summaryPanel),
-              ],
-            )
-          : Column(
-              children: [
-                productSelector,
-                const SizedBox(height: 16),
                 summaryPanel,
+                const SizedBox(height: 16),
+                productSelector,
               ],
             ),
+          ),
+        ),
+        if (_lineItems.isNotEmpty)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            decoration: BoxDecoration(
+              color: Theme.of(context).cardTheme.color,
+              border: const Border(top: BorderSide(color: VyaPoraTheme.borderGrey)),
+            ),
+            child: SafeArea(
+              top: false,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${_lineItems.length} item${_lineItems.length == 1 ? '' : 's'} • Total ${currency.format(_subtotal)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 14.5,
+                          ),
+                        ),
+                        Text(
+                          _remainingBalance > 0
+                              ? 'Khata Credit: ${currency.format(_remainingBalance)}'
+                              : 'Paid in full',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: VyaPoraTheme.textMuted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: _submitting ? null : _submitBill,
+                    icon: const Icon(Icons.check_circle_outline, size: 18),
+                    label: Text(_submitting ? 'Saving...' : 'Complete Bill'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -371,7 +506,9 @@ class _SummaryRow extends StatelessWidget {
         Text(
           label,
           style: TextStyle(
-            color: bold ? VyaPoraTheme.textPrimary : VyaPoraTheme.textMuted,
+            color: bold
+                ? Theme.of(context).colorScheme.onSurface
+                : VyaPoraTheme.textMuted,
             fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
           ),
         ),
@@ -382,7 +519,7 @@ class _SummaryRow extends StatelessWidget {
             fontWeight: bold || highlight ? FontWeight.w800 : FontWeight.w600,
             color: highlight
                 ? VyaPoraTheme.warningAmber
-                : VyaPoraTheme.textPrimary,
+                : Theme.of(context).colorScheme.onSurface,
           ),
         ),
       ],

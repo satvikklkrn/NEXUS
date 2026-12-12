@@ -2,20 +2,26 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/app_theme.dart';
-import '../../domain/models/merchant_transaction.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
 import '../widgets/fintech_widgets.dart';
+import '../widgets/payment_reminder_dialog.dart';
 
 class CustomersScreen extends StatefulWidget {
   const CustomersScreen({
     super.key,
     required this.workspace,
     required this.isDesktop,
+    this.initialCustomerId,
+    this.onCreateBillFor,
+    this.onCollectPaymentFor,
   });
 
   final WorkspaceController workspace;
   final bool isDesktop;
+  final String? initialCustomerId;
+  final void Function(Customer customer)? onCreateBillFor;
+  final void Function(Customer customer)? onCollectPaymentFor;
 
   @override
   State<CustomersScreen> createState() => _CustomersScreenState();
@@ -24,6 +30,31 @@ class CustomersScreen extends StatefulWidget {
 class _CustomersScreenState extends State<CustomersScreen> {
   String _query = '';
   Customer? _selectedCustomer;
+
+  @override
+  void initState() {
+    super.initState();
+    _syncInitialCustomer();
+  }
+
+  @override
+  void didUpdateWidget(covariant CustomersScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCustomerId != null &&
+        widget.initialCustomerId != oldWidget.initialCustomerId) {
+      _syncInitialCustomer();
+    }
+  }
+
+  void _syncInitialCustomer() {
+    if (widget.initialCustomerId == null) return;
+    final found = widget.workspace.customers
+        .where((c) => c.id == widget.initialCustomerId)
+        .firstOrNull;
+    if (found != null) {
+      _selectedCustomer = found;
+    }
+  }
 
   Future<void> _openCustomerForm([Customer? existing]) async {
     final formKey = GlobalKey<FormState>();
@@ -74,7 +105,8 @@ class _CustomersScreenState extends State<CustomersScreen> {
                       keyboardType:
                           const TextInputType.numberWithOptions(decimal: true),
                       decoration: const InputDecoration(
-                        labelText: 'Opening Credit Balance (INR)',
+                        labelText: 'Previous Balance Owed (INR)',
+                        helperText: 'Enter 0 if starting fresh',
                         prefixText: '₹ ',
                       ),
                       validator: (v) {
@@ -217,13 +249,32 @@ class _CustomersScreenState extends State<CustomersScreen> {
           padding: const EdgeInsets.all(20),
           child: _CustomerProfilePanel(
             customer: customer,
-            transactions: widget.workspace.allTransactions
-                .where((t) => t.customerName == customer.name)
+            transactions: widget.workspace.localTransactions
+                .where(
+                  (t) =>
+                      t.customerId == customer.id ||
+                      (t.customerId == null && t.customerName == customer.name),
+                )
                 .toList(),
+            reversedIds: widget.workspace.reversedTransactionIds,
+            merchantName: widget.workspace.settings.businessName,
+            upiId: widget.workspace.settings.upiId,
             onEdit: () {
               Navigator.of(ctx).pop();
               _openCustomerForm(customer);
             },
+            onCreateBill: widget.onCreateBillFor == null
+                ? null
+                : () {
+                    Navigator.of(ctx).pop();
+                    widget.onCreateBillFor!(customer);
+                  },
+            onCollectPayment: widget.onCollectPaymentFor == null
+                ? null
+                : () {
+                    Navigator.of(ctx).pop();
+                    widget.onCollectPaymentFor!(customer);
+                  },
           ),
         ),
       ),
@@ -251,9 +302,9 @@ class _CustomersScreenState extends State<CustomersScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Customer Khata & Profiles',
+            title: 'Customer Khata',
             subtitle:
-                '${widget.workspace.customers.length} customers • Total due ${currency.format(widget.workspace.totalOutstandingCredit)}',
+                '${widget.workspace.customers.length} customers • Total to collect ${currency.format(widget.workspace.totalOutstandingCredit)}',
             trailing: FilledButton.icon(
               onPressed: () => _openCustomerForm(),
               icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
@@ -304,12 +355,24 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     padding: const EdgeInsets.all(20),
                                     child: _CustomerProfilePanel(
                                       customer: selected,
-                                      transactions: widget.workspace.allTransactions
+                                      transactions: widget.workspace.localTransactions
                                           .where(
-                                            (t) => t.customerName == selected.name,
+                                            (t) =>
+                                                t.customerId == selected.id ||
+                                                (t.customerId == null &&
+                                                    t.customerName == selected.name),
                                           )
                                           .toList(),
+                                      reversedIds: widget.workspace.reversedTransactionIds,
+                                      merchantName: widget.workspace.settings.businessName,
+                                      upiId: widget.workspace.settings.upiId,
                                       onEdit: () => _openCustomerForm(selected),
+                                      onCreateBill: widget.onCreateBillFor == null
+                                          ? null
+                                          : () => widget.onCreateBillFor!(selected),
+                                      onCollectPayment: widget.onCollectPaymentFor == null
+                                          ? null
+                                          : () => widget.onCollectPaymentFor!(selected),
                                     ),
                                   ),
                                 ),
@@ -367,61 +430,106 @@ class _CustomerList extends StatelessWidget {
               width: isSelected ? 1.5 : 1,
             ),
           ),
-          child: ListTile(
+          child: InkWell(
             onTap: () => onTap(c),
-            leading: CircleAvatar(
-              backgroundColor:
-                  VyaPoraTheme.primaryNavy.withValues(alpha: 0.1),
-              child: Text(
-                c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
-                style: const TextStyle(
-                  color: VyaPoraTheme.primaryNavy,
-                  fontWeight: FontWeight.w700,
-                ),
+            borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      CircleAvatar(
+                        backgroundColor:
+                            VyaPoraTheme.primaryNavy.withValues(alpha: 0.1),
+                        child: Text(
+                          c.name.isNotEmpty ? c.name[0].toUpperCase() : '?',
+                          style: const TextStyle(
+                            color: VyaPoraTheme.primaryNavy,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              c.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 15,
+                              ),
+                            ),
+                            Text(
+                              c.phone,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12.5,
+                                color: VyaPoraTheme.textMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          Text(
+                            currency.format(c.outstandingBalance),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15.5,
+                              color: c.outstandingBalance > 0
+                                  ? VyaPoraTheme.warningAmber
+                                  : VyaPoraTheme.accentTeal,
+                            ),
+                          ),
+                          Text(
+                            c.outstandingBalance > 0 ? 'To Collect' : 'Paid',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              color: VyaPoraTheme.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      TextButton.icon(
+                        onPressed: () => onTap(c),
+                        icon: const Icon(Icons.menu_book_outlined, size: 16),
+                        label: const Text('Open Khata'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => onEdit(c),
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('Edit'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => onDelete(c),
+                        style: TextButton.styleFrom(
+                          foregroundColor: VyaPoraTheme.dangerRed,
+                        ),
+                        icon: const Icon(Icons.delete_outline, size: 16),
+                        label: const Text('Remove'),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-            ),
-            title: Text(
-              c.name,
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(c.phone),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Text(
-                      currency.format(c.outstandingBalance),
-                      style: TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: c.outstandingBalance > 0
-                            ? VyaPoraTheme.warningAmber
-                            : VyaPoraTheme.accentTeal,
-                      ),
-                    ),
-                    const Text(
-                      'Outstanding',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: VyaPoraTheme.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(width: 4),
-                IconButton(
-                  tooltip: 'Edit Customer',
-                  onPressed: () => onEdit(c),
-                  icon: const Icon(Icons.edit_outlined, size: 19),
-                ),
-                IconButton(
-                  tooltip: 'Delete Customer',
-                  onPressed: () => onDelete(c),
-                  icon: const Icon(Icons.delete_outline, size: 19),
-                ),
-              ],
             ),
           ),
         );
@@ -434,24 +542,40 @@ class _CustomerProfilePanel extends StatelessWidget {
   const _CustomerProfilePanel({
     required this.customer,
     required this.transactions,
+    required this.reversedIds,
+    required this.merchantName,
+    required this.upiId,
     required this.onEdit,
+    this.onCreateBill,
+    this.onCollectPayment,
   });
 
   final Customer customer;
-  final List<MerchantTransaction> transactions;
+  final List<LocalTransaction> transactions;
+  final Set<String> reversedIds;
+  final String merchantName;
+  final String upiId;
   final VoidCallback onEdit;
+  final VoidCallback? onCreateBill;
+  final VoidCallback? onCollectPayment;
 
   @override
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final creditHistory = transactions
-        .where((t) => t.txType == TxType.creditGiven)
+        .where(
+          (t) =>
+              t.txType == LocalTxType.creditSale && !reversedIds.contains(t.id),
+        )
         .toList();
     final paymentHistory = transactions
         .where(
           (t) =>
-              t.txType == TxType.creditReceived ||
-              (t.txType == TxType.sale && t.paymentMethod != 'credit'),
+              !reversedIds.contains(t.id) &&
+              (t.txType == LocalTxType.payment ||
+                  ((t.txType == LocalTxType.cashSale ||
+                          t.txType == LocalTxType.creditSale) &&
+                      t.paymentAmount > 0)),
         )
         .toList();
 
@@ -492,12 +616,46 @@ class _CustomerProfilePanel extends StatelessWidget {
             style: const TextStyle(fontSize: 13, color: VyaPoraTheme.textMuted),
           ),
         ],
-        const SizedBox(height: 16),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            if (onCreateBill != null)
+              FilledButton.icon(
+                onPressed: onCreateBill,
+                icon: const Icon(Icons.point_of_sale_rounded, size: 17),
+                label: const Text('Create Bill'),
+              ),
+            if (onCollectPayment != null && customer.outstandingBalance > 0)
+              FilledButton.tonalIcon(
+                onPressed: onCollectPayment,
+                icon: const Icon(Icons.currency_rupee_rounded, size: 17),
+                label: const Text('Collect Money'),
+              ),
+            if (customer.outstandingBalance > 0)
+              OutlinedButton.icon(
+                onPressed: () {
+                  showDialog<void>(
+                    context: context,
+                    builder: (_) => PaymentReminderDialog(
+                      customer: customer,
+                      merchantName: merchantName,
+                      upiId: upiId,
+                    ),
+                  );
+                },
+                icon: const Icon(Icons.message_outlined, size: 17),
+                label: const Text('Remind'),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
         Container(
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: VyaPoraTheme.surfaceBg,
+            color: Theme.of(context).scaffoldBackgroundColor,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(color: VyaPoraTheme.borderGrey),
           ),
@@ -505,21 +663,21 @@ class _CustomerProfilePanel extends StatelessWidget {
             spacing: 20,
             runSpacing: 12,
             children: [
-              _StatCol('Outstanding', currency.format(customer.outstandingBalance)),
-              _StatCol('Credit Given', currency.format(customer.totalCreditGiven)),
-              _StatCol('Total Paid', currency.format(customer.totalPaid)),
+              _StatCol('To Collect', currency.format(customer.outstandingBalance)),
+              _StatCol('Total on Credit', currency.format(customer.totalCreditGiven)),
+              _StatCol('Money Paid', currency.format(customer.totalPaid)),
             ],
           ),
         ),
         const SizedBox(height: 16),
         const Text(
-          'Credit History',
+          'Credit Bills',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
         if (creditHistory.isEmpty)
           const Text(
-            'No credit entries recorded.',
+            'No credit bills yet.',
             style: TextStyle(fontSize: 13, color: VyaPoraTheme.textMuted),
           )
         else
@@ -527,12 +685,12 @@ class _CustomerProfilePanel extends StatelessWidget {
             (t) => ListTile(
               dense: true,
               contentPadding: EdgeInsets.zero,
-              title: Text(t.notes.isEmpty ? 'Credit entry' : t.notes),
+              title: Text(t.itemDetails.isEmpty ? 'Credit bill' : t.itemDetails),
               subtitle: Text(
-                DateFormat.yMMMd().add_jm().format(t.createdAt.toLocal()),
+                DateFormat.yMMMd().add_jm().format(t.timestamp.toLocal()),
               ),
               trailing: Text(
-                currency.format(t.amount),
+                currency.format(t.totalAmount - t.paymentAmount),
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   color: VyaPoraTheme.warningAmber,
@@ -542,7 +700,7 @@ class _CustomerProfilePanel extends StatelessWidget {
           ),
         const SizedBox(height: 12),
         const Text(
-          'Payment History',
+          'Payments Received',
           style: TextStyle(fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
@@ -558,10 +716,10 @@ class _CustomerProfilePanel extends StatelessWidget {
               contentPadding: EdgeInsets.zero,
               title: Text('${t.paymentMethod.toUpperCase()} • ${t.txType.label}'),
               subtitle: Text(
-                DateFormat.yMMMd().add_jm().format(t.createdAt.toLocal()),
+                DateFormat.yMMMd().add_jm().format(t.timestamp.toLocal()),
               ),
               trailing: Text(
-                currency.format(t.amount),
+                currency.format(t.paymentAmount),
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   color: VyaPoraTheme.accentTeal,

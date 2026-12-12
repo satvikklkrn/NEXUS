@@ -55,11 +55,25 @@ class _HomeShellState extends State<HomeShell> {
   MainSection _section = MainSection.ledger;
   LedgerSubView _ledgerSub = LedgerSubView.dashboard;
   bool _sidebarCollapsed = false;
+  String? _focusedCustomerId;
+  String _historyQuery = '';
 
-  void _selectLedger(LedgerSubView sub) {
+  void _selectLedger(
+    LedgerSubView sub, {
+    String? customerId,
+    String? historyQuery,
+  }) {
     setState(() {
       _section = MainSection.ledger;
       _ledgerSub = sub;
+      if (customerId != null) {
+        _focusedCustomerId = customerId;
+      }
+      if (historyQuery != null) {
+        _historyQuery = historyQuery;
+      } else if (sub != LedgerSubView.history) {
+        _historyQuery = '';
+      }
     });
   }
 
@@ -163,10 +177,18 @@ class _HomeShellState extends State<HomeShell> {
           LedgerSubView.customers => CustomersScreen(
               workspace: widget.workspace,
               isDesktop: isDesktop,
+              initialCustomerId: _focusedCustomerId,
+              onCreateBillFor: (c) =>
+                  _selectLedger(LedgerSubView.billing, customerId: c.id),
+              onCollectPaymentFor: (c) =>
+                  _selectLedger(LedgerSubView.payments, customerId: c.id),
             ),
           LedgerSubView.billing => BillingScreen(
               workspace: widget.workspace,
               isDesktop: isDesktop,
+              initialCustomerId: _focusedCustomerId,
+              onGoToCustomers: () => _selectLedger(LedgerSubView.customers),
+              onGoToInventory: () => _selectLedger(LedgerSubView.inventory),
             ),
           LedgerSubView.inventory => InventoryScreen(
               workspace: widget.workspace,
@@ -175,6 +197,8 @@ class _HomeShellState extends State<HomeShell> {
           LedgerSubView.payments => PaymentsScreen(
               workspace: widget.workspace,
               isDesktop: isDesktop,
+              initialCustomerId: _focusedCustomerId,
+              onGoToCustomers: () => _selectLedger(LedgerSubView.customers),
             ),
           LedgerSubView.reports => ReportsScreen(
               workspace: widget.workspace,
@@ -183,6 +207,7 @@ class _HomeShellState extends State<HomeShell> {
           LedgerSubView.history => TransactionHistoryScreen(
               workspace: widget.workspace,
               isDesktop: isDesktop,
+              initialQuery: _historyQuery,
             ),
           LedgerSubView.syncCenter => SyncCenterScreen(
               workspace: widget.workspace,
@@ -200,9 +225,13 @@ class _HomeShellState extends State<HomeShell> {
         return CollectionScreen(
           workspace: widget.workspace,
           isDesktop: isDesktop,
-          onOpenLedger: () => _selectLedger(LedgerSubView.customers),
-          onRecordPayment: () => _selectLedger(LedgerSubView.payments),
-          onViewHistory: () => _selectLedger(LedgerSubView.history),
+          onOpenLedger: (c) =>
+              _selectLedger(LedgerSubView.customers, customerId: c.id),
+          onRecordPayment: (c) =>
+              _selectLedger(LedgerSubView.payments, customerId: c.id),
+          onViewHistory: (c) =>
+              _selectLedger(LedgerSubView.history, historyQuery: c.name),
+          onQuickRecordPayment: () => _selectLedger(LedgerSubView.payments),
         );
       case MainSection.account:
         return AccountScreen(

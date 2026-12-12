@@ -172,6 +172,23 @@ class WorkspaceController extends ChangeNotifier {
   int get unresolvedConflictCount => _entityConflicts.length;
   DashboardSummary get summary => _summary;
 
+  Set<String> get reversedTransactionIds {
+    final ids = <String>{};
+    for (final h in _historyEntries) {
+      if (h.actionType == 'transaction_reversed' &&
+          h.relatedTransactionId.isNotEmpty) {
+        ids.add(h.relatedTransactionId);
+      }
+    }
+    for (final t in _localTransactions) {
+      if (t.txType == LocalTxType.reversal) {
+        final match = RegExp(r'^Reversal of ([^:]+):').firstMatch(t.itemDetails);
+        if (match != null) ids.add(match.group(1)!);
+      }
+    }
+    return ids;
+  }
+
   /// Maps persisted [LocalTransaction] records to [MerchantTransaction] for
   /// existing dashboard/history/payment widgets.
   List<MerchantTransaction> get allTransactions {

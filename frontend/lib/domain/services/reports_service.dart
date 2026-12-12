@@ -221,6 +221,7 @@ class ReportsService {
       label: 'Daily',
     );
     final allTxs = await _db.transactions.getAll();
+    final reversedIds = await _getReversedIds(allTxs);
     final customers = await _db.customers.getAll();
     final pendingOps = await _db.outbox.getPendingAndFailed();
 
@@ -235,6 +236,7 @@ class ReportsService {
     final servedCustomers = <String>{};
 
     for (final t in dayTxs) {
+      if (reversedIds.contains(t.id)) continue;
       if (t.txType == LocalTxType.cashSale) {
         final totalP = MoneyMath.toPaise(t.totalAmount);
         final paidP = MoneyMath.toPaise(t.paymentAmount);
@@ -294,6 +296,7 @@ class ReportsService {
     );
 
     final allTxs = await _db.transactions.getAll();
+    final reversedIds = await _getReversedIds(allTxs);
     final customers = await _db.customers.getAll();
     final products = await _db.inventory.getAll();
     final pendingOps = await _db.outbox.getPendingAndFailed();
@@ -310,6 +313,7 @@ class ReportsService {
     var paymentsCount = 0;
 
     for (final t in monthTxs) {
+      if (reversedIds.contains(t.id)) continue;
       if (t.txType == LocalTxType.cashSale || t.txType == LocalTxType.creditSale) {
         salesCount++;
         final totalP = MoneyMath.toPaise(t.totalAmount);
@@ -328,6 +332,7 @@ class ReportsService {
     var prevSalesPaise = 0;
     var hasPrevData = false;
     for (final t in prevMonthTxs) {
+      if (reversedIds.contains(t.id)) continue;
       if (t.txType == LocalTxType.cashSale || t.txType == LocalTxType.creditSale) {
         hasPrevData = true;
         prevSalesPaise += MoneyMath.toPaise(t.totalAmount);
@@ -362,7 +367,7 @@ class ReportsService {
       outstandingCredit: MoneyMath.fromPaise(totalDuePaise),
       salesCount: salesCount,
       paymentsCount: paymentsCount,
-      topSellingProducts: _computeTopSelling(monthTxs, products),
+      topSellingProducts: _computeTopSelling(monthTxs, products, reversedIds),
       lowStockProducts: products.where((p) => p.isLowStock).toList(),
       customerBalances: sortedCustomers,
       previousMonthSales: prevMonthSales,
@@ -374,6 +379,7 @@ class ReportsService {
   Future<InventoryReport> getInventoryReport({ReportDateRange? range}) async {
     final products = await _db.inventory.getAll();
     final allTxs = await _db.transactions.getAll();
+    final reversedIds = await _getReversedIds(allTxs);
 
     final scopedTxs = range == null
         ? allTxs
@@ -411,7 +417,7 @@ class ReportsService {
       stockAdditionsCount: additions,
       stockReductionsCount: reductions,
       movements: movements,
-      topSellingProducts: _computeTopSelling(scopedTxs, products),
+      topSellingProducts: _computeTopSelling(scopedTxs, products, reversedIds),
     );
   }
 
@@ -429,6 +435,7 @@ class ReportsService {
 
   Future<List<TrendDataPoint>> getDailyTrend(ReportDateRange range) async {
     final allTxs = await _db.transactions.getAll();
+    final reversedIds = await _getReversedIds(allTxs);
     final scoped = allTxs.where((t) => range.containsUtc(t.timestamp)).toList();
 
     final Map<String, _TrendAccumulator> buckets = {};
@@ -441,6 +448,7 @@ class ReportsService {
     }
 
     for (final t in scoped) {
+      if (reversedIds.contains(t.id)) continue;
       final local = t.timestamp.toLocal();
       final key = '${local.month}/${local.day}';
       final acc = buckets[key];
@@ -479,14 +487,34 @@ class ReportsService {
     return count;
   }
 
+  Future<Set<String>> _getReversedIds(List<LocalTransaction> txs) async {
+    final history = await _db.history.getHistory();
+    final ids = <String>{};
+    for (final h in history) {
+      if (h.actionType == 'transaction_reversed' &&
+          h.relatedTransactionId.isNotEmpty) {
+        ids.add(h.relatedTransactionId);
+      }
+    }
+    for (final t in txs) {
+      if (t.txType == LocalTxType.reversal) {
+        final m = RegExp(r'^Reversal of ([^:]+):').firstMatch(t.itemDetails);
+        if (m != null) ids.add(m.group(1)!);
+      }
+    }
+    return ids;
+  }
+
   static List<TopSellingProduct> _computeTopSelling(
     List<LocalTransaction> txs,
-    List<Product> products,
-  ) {
+    List<Product> products, [
+    Set<String> reversedIds = const {},
+  ]) {
     final priceMap = {for (final p in products) p.name: p.sellingPrice};
     final qtyMap = <String, int>{};
 
     for (final t in txs) {
+      if (reversedIds.contains(t.id)) continue;
       if (t.txType != LocalTxType.cashSale && t.txType != LocalTxType.creditSale) {
         continue;
       }

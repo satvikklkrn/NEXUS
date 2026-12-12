@@ -53,6 +53,7 @@ abstract class TransactionRepository {
     required String transactionId,
     required String reason,
   });
+  Future<void> updateSyncStatus(String transactionId, String syncStatus);
   Future<DashboardSummary> getDashboardSummary();
 }
 
@@ -159,5 +160,12 @@ abstract class VyaporaDatabase {
 
   Future<void> init();
   Future<void> close();
+  Future<RemoteApplyResult> applyRemoteChanges({
+    required List<Map<String, dynamic>> customers,
+    required List<Map<String, dynamic>> products,
+    required List<Map<String, dynamic>> sales,
+    required List<Map<String, dynamic>> payments,
+    required List<Map<String, dynamic>> stockMovements,
+  });
 }
 

@@ -19,6 +19,7 @@ enum TxType {
 enum SyncStatus {
   pending('pending'),
   synced('synced'),
+  failed('failed'),
   conflict('conflict');
 
   const SyncStatus(this.value);

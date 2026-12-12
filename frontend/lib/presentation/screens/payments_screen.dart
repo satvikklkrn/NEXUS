@@ -12,10 +12,14 @@ class PaymentsScreen extends StatefulWidget {
     super.key,
     required this.workspace,
     required this.isDesktop,
+    this.initialCustomerId,
+    this.onGoToCustomers,
   });
 
   final WorkspaceController workspace;
   final bool isDesktop;
+  final String? initialCustomerId;
+  final VoidCallback? onGoToCustomers;
 
   @override
   State<PaymentsScreen> createState() => _PaymentsScreenState();
@@ -29,6 +33,21 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
   String? _selectedCustomerId;
   String _method = 'upi';
   bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _selectedCustomerId = widget.initialCustomerId;
+  }
+
+  @override
+  void didUpdateWidget(covariant PaymentsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCustomerId != null &&
+        widget.initialCustomerId != oldWidget.initialCustomerId) {
+      _selectedCustomerId = widget.initialCustomerId;
+    }
+  }
 
   @override
   void dispose() {
@@ -97,9 +116,20 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         )
         .toList();
 
+    String? resolvedCustomerId;
     if (customers.isNotEmpty) {
-      _selectedCustomerId ??= customers.first.id;
+      resolvedCustomerId =
+          customers.any((c) => c.id == _selectedCustomerId)
+              ? _selectedCustomerId!
+              : customers.first.id;
+      _selectedCustomerId = resolvedCustomerId;
+    } else {
+      _selectedCustomerId = null;
     }
+
+    final selectedCustomer = resolvedCustomerId == null
+        ? null
+        : customers.where((c) => c.id == resolvedCustomerId).firstOrNull;
 
     final formCard = Card(
       child: Padding(
@@ -110,37 +140,93 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const SectionHeader(
-                title: 'Collect Payment',
-                subtitle: 'Settle customer khata or record collections',
+                title: 'Collect Money',
+                subtitle: 'Record cash or UPI received from a customer',
               ),
               const SizedBox(height: 14),
-              if (customers.isEmpty)
-                const Text('Add a customer first to record payments.')
-              else ...[
+              if (customers.isEmpty) ...[
+                const Text('Add a customer first before collecting payments.'),
+                if (widget.onGoToCustomers != null) ...[
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: widget.onGoToCustomers,
+                    icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+                    label: const Text('Add Customer'),
+                  ),
+                ],
+              ] else ...[
                 DropdownButtonFormField<String>(
-                  initialValue: _selectedCustomerId,
+                  key: ValueKey('payment_customer_$resolvedCustomerId'),
+                  initialValue: resolvedCustomerId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Customer'),
+                  decoration: const InputDecoration(labelText: 'Select Customer'),
                   items: customers
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
                           child: Text(
-                            '${c.name} (Due: ${currency.format(c.outstandingBalance)})',
+                            '${c.name} (To Collect: ${currency.format(c.outstandingBalance)})',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       )
                       .toList(),
+                  validator: (v) =>
+                      (v == null || !customers.any((c) => c.id == v))
+                          ? 'Select a valid customer'
+                          : null,
                   onChanged: (v) => setState(() => _selectedCustomerId = v),
                 ),
+                if (selectedCustomer != null) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: selectedCustomer.outstandingBalance > 0
+                          ? VyaPoraTheme.warningAmber.withValues(alpha: 0.1)
+                          : VyaPoraTheme.accentTeal.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          selectedCustomer.outstandingBalance > 0
+                              ? 'Balance to Collect: ${currency.format(selectedCustomer.outstandingBalance)}'
+                              : 'No pending balance for ${selectedCustomer.name}',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: selectedCustomer.outstandingBalance > 0
+                                ? VyaPoraTheme.warningAmber
+                                : VyaPoraTheme.accentTeal,
+                          ),
+                        ),
+                        if (selectedCustomer.outstandingBalance > 0)
+                          ActionChip(
+                            label: Text(
+                              'Fill Full ${currency.format(selectedCustomer.outstandingBalance)}',
+                            ),
+                            onPressed: () {
+                              _amountCtrl.text = selectedCustomer.outstandingBalance
+                                  .toStringAsFixed(2);
+                            },
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _amountCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
                   decoration: const InputDecoration(
-                    labelText: 'Payment Amount (INR) *',
+                    labelText: 'Amount Received (INR) *',
                     prefixText: '₹ ',
                   ),
                   validator: (v) {
@@ -152,11 +238,11 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
                   initialValue: _method,
-                  decoration: const InputDecoration(labelText: 'Payment Method'),
+                  decoration: const InputDecoration(labelText: 'How was it Paid?'),
                   items: const [
-                    DropdownMenuItem(value: 'upi', child: Text('UPI')),
+                    DropdownMenuItem(value: 'upi', child: Text('UPI (GPay / PhonePe / Paytm)')),
                     DropdownMenuItem(value: 'cash', child: Text('Cash')),
-                    DropdownMenuItem(value: 'other', child: Text('Other')),
+                    DropdownMenuItem(value: 'other', child: Text('Bank / Other')),
                   ],
                   onChanged: (v) {
                     if (v != null) setState(() => _method = v);
@@ -165,7 +251,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _notesCtrl,
-                  decoration: const InputDecoration(labelText: 'Reference / Notes'),
+                  decoration: const InputDecoration(labelText: 'Note (optional)'),
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
@@ -173,7 +259,10 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   child: FilledButton.icon(
                     onPressed: _saving ? null : _recordPayment,
                     icon: const Icon(Icons.payments_outlined),
-                    label: Text(_saving ? 'Recording...' : 'Record Payment'),
+                    label: Text(
+                      _saving ? 'Saving...' : 'Save Payment Received',
+                      style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                    ),
                   ),
                 ),
               ],

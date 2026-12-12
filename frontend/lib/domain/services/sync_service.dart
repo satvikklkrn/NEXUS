@@ -47,6 +47,13 @@ class SyncService {
   bool _isSyncing = false;
   bool get isSyncing => _isSyncing;
 
+  static const Set<String> _txEntityTypes = {
+    'sale',
+    'payment',
+    'stock_movement',
+    'reversal',
+  };
+
   Future<SyncRunResult> synchronize({
     void Function(String progress)? onProgress,
   }) async {
@@ -105,6 +112,9 @@ class SyncService {
               retryCount: op.retryCount + 1,
               lastError: e.toString(),
             );
+            if (_txEntityTypes.contains(op.entityType)) {
+              await database.transactions.updateSyncStatus(op.entityId, 'failed');
+            }
           }
           return SyncRunResult(
             acceptedCount: 0,
@@ -117,8 +127,11 @@ class SyncService {
         }
 
         final opById = {for (final op in eligible) op.operationId: op};
+        final ackedIds = <String>{};
         for (final ack in acks) {
+          ackedIds.add(ack.operationId);
           final original = opById[ack.operationId];
+          final isTx = original != null && _txEntityTypes.contains(original.entityType);
           switch (ack.status) {
             case 'accepted':
               acceptedCount++;
@@ -127,6 +140,9 @@ class SyncService {
                 OutboxStatus.synced,
                 serverAckAt: ack.serverAckAt,
               );
+              if (isTx) {
+                await database.transactions.updateSyncStatus(ack.entityId, 'synced');
+              }
               break;
             case 'duplicate':
               duplicateCount++;
@@ -135,6 +151,9 @@ class SyncService {
                 OutboxStatus.synced,
                 serverAckAt: ack.serverAckAt,
               );
+              if (isTx) {
+                await database.transactions.updateSyncStatus(ack.entityId, 'synced');
+              }
               break;
             case 'conflict':
               conflictCount++;
@@ -144,6 +163,9 @@ class SyncService {
                 lastError: ack.detail,
                 serverAckAt: ack.serverAckAt,
               );
+              if (isTx) {
+                await database.transactions.updateSyncStatus(ack.entityId, 'conflict');
+              }
               break;
             default:
               failedCount++;
@@ -153,7 +175,26 @@ class SyncService {
                 retryCount: (original?.retryCount ?? 0) + 1,
                 lastError: ack.detail,
               );
+              if (isTx) {
+                await database.transactions.updateSyncStatus(ack.entityId, 'failed');
+              }
               break;
+          }
+        }
+
+        // Any eligible operation missing from server acks must remain pending/failed, never synced
+        for (final op in eligible) {
+          if (!ackedIds.contains(op.operationId)) {
+            failedCount++;
+            await database.outbox.updateStatus(
+              op.operationId,
+              OutboxStatus.failed,
+              retryCount: op.retryCount + 1,
+              lastError: 'Missing server acknowledgement for operation.',
+            );
+            if (_txEntityTypes.contains(op.entityType)) {
+              await database.transactions.updateSyncStatus(op.entityId, 'failed');
+            }
           }
         }
       }
@@ -172,15 +213,26 @@ class SyncService {
         merchantId: merchantId,
         cursor: cursor,
       );
-      final pulledCount = changes.customers.length +
-          changes.products.length +
-          changes.sales.length +
-          changes.payments.length;
 
-      await database.outbox.setLastSyncedAt(changes.serverTime);
+      onProgress?.call('Applying remote changes locally...');
+      final applyResult = await database.applyRemoteChanges(
+        customers: changes.customers,
+        products: changes.products,
+        sales: changes.sales,
+        payments: changes.payments,
+        stockMovements: changes.stockMovements,
+      );
+      final pulledCount = applyResult.appliedCount;
+
+      if (!applyResult.hasErrors) {
+        await database.outbox.setLastSyncedAt(changes.serverTime);
+      }
 
       final String message;
-      if (conflictCount > 0) {
+      if (applyResult.hasErrors) {
+        message =
+            'Remote sync completed with ${applyResult.errors.length} error(s): ${applyResult.errors.first}';
+      } else if (conflictCount > 0) {
         message = 'Conflicts need attention ($conflictCount unresolved).';
       } else if (failedCount > 0) {
         message = 'Some operations failed ($failedCount failed).';
@@ -193,7 +245,7 @@ class SyncService {
       return SyncRunResult(
         acceptedCount: acceptedCount,
         duplicateCount: duplicateCount,
-        failedCount: failedCount,
+        failedCount: failedCount + applyResult.errors.length,
         conflictCount: conflictCount,
         pulledCount: pulledCount,
         message: message,
@@ -236,6 +288,16 @@ class SyncService {
       conflict.id,
       resolved.resolutionDetails,
     );
+    final conflictOps = await database.outbox.getAll(status: OutboxStatus.conflict);
+    for (final op in conflictOps) {
+      if (op.entityId == conflict.entityId) {
+        await database.outbox.updateStatus(
+          op.operationId,
+          OutboxStatus.synced,
+          serverAckAt: resolved.resolvedAt ?? DateTime.now().toUtc(),
+        );
+      }
+    }
     await database.history.append(
       TransactionHistoryEntry(
         id: _uuid.v4(),

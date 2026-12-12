@@ -301,3 +301,17 @@ class EntityConflictRecord {
   }
 }
 
+class RemoteApplyResult {
+  const RemoteApplyResult({
+    required this.appliedCount,
+    required this.skippedCount,
+    required this.errors,
+  });
+
+  final int appliedCount;
+  final int skippedCount;
+  final List<String> errors;
+
+  bool get hasErrors => errors.isNotEmpty;
+}
+

@@ -108,7 +108,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           keyboardType:
                               const TextInputType.numberWithOptions(decimal: true),
                           decoration: const InputDecoration(
-                            labelText: 'Purchase Price',
+                            labelText: 'Cost Price (optional)',
                             prefixText: '₹ ',
                           ),
                         ),
@@ -116,16 +116,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextFormField(
-                          controller: unitCtrl,
-                          decoration: const InputDecoration(labelText: 'Unit'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                    ],
+                  TextFormField(
+                    controller: unitCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Unit (e.g., kg, bag, bottle, pack)',
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -152,7 +147,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           controller: thresholdCtrl,
                           keyboardType: TextInputType.number,
                           decoration: const InputDecoration(
-                            labelText: 'Low-Stock Alert At *',
+                            labelText: 'Alert When Stock Below *',
                           ),
                           validator: (v) {
                             final t = int.tryParse((v ?? '').trim());
@@ -274,7 +269,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: reasonCtrl,
-                    decoration: const InputDecoration(labelText: 'Reason'),
+                    decoration: const InputDecoration(
+                      labelText: 'Reason (e.g., New delivery, Damaged)',
+                    ),
                   ),
                 ],
               ),
@@ -335,13 +332,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Inventory Management',
+            title: 'Shop Stock & Items',
             subtitle:
-                '${widget.workspace.products.length} products • ${widget.workspace.lowStockProducts.length} low-stock alerts',
+                '${widget.workspace.products.length} items • ${widget.workspace.lowStockProducts.length} running low',
             trailing: FilledButton.icon(
               onPressed: () => _openProductForm(),
               icon: const Icon(Icons.add_box_outlined, size: 18),
-              label: const Text('Add Product'),
+              label: const Text('Add Item'),
             ),
           ),
           const SizedBox(height: 14),
@@ -474,29 +471,35 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                     ),
                                   ),
                                   const SizedBox(height: 10),
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.spaceBetween,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
                                       Text(
-                                        'Available: ${p.stockQty} ${p.unit}',
+                                        'In Stock: ${p.stockQty} ${p.unit}',
                                         style: const TextStyle(
                                           fontWeight: FontWeight.w700,
                                         ),
                                       ),
-                                      Row(
+                                      Wrap(
+                                        spacing: 6,
+                                        runSpacing: 6,
+                                        crossAxisAlignment: WrapCrossAlignment.center,
                                         children: [
                                           OutlinedButton(
                                             onPressed: () =>
                                                 _openStockAdjustment(p),
-                                            child: const Text('Adjust Stock'),
+                                            child: const Text('Add / Remove Stock'),
                                           ),
-                                          const SizedBox(width: 6),
                                           IconButton(
+                                            tooltip: 'Edit Item',
                                             onPressed: () => _openProductForm(p),
                                             icon: const Icon(Icons.edit_outlined),
                                           ),
                                           IconButton(
+                                            tooltip: 'Remove Item',
                                             onPressed: () => _deleteProduct(p),
                                             icon: const Icon(Icons.delete_outline),
                                           ),

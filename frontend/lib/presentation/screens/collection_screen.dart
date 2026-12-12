@@ -5,13 +5,14 @@ import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
 import '../widgets/fintech_widgets.dart';
+import '../widgets/payment_reminder_dialog.dart';
 
 enum CollectionTab {
   all('All'),
   dueToday('Due Today'),
-  pendingDue('Pending Due'),
-  upcomingDue('Upcoming Due'),
-  defaulters('Defaulters');
+  pendingDue('Overdue / No Date'),
+  upcomingDue('Due Soon'),
+  defaulters('Long Overdue');
 
   const CollectionTab(this.label);
   final String label;
@@ -25,13 +26,15 @@ class CollectionScreen extends StatefulWidget {
     required this.onOpenLedger,
     required this.onRecordPayment,
     required this.onViewHistory,
+    this.onQuickRecordPayment,
   });
 
   final WorkspaceController workspace;
   final bool isDesktop;
-  final VoidCallback onOpenLedger;
-  final VoidCallback onRecordPayment;
-  final VoidCallback onViewHistory;
+  final void Function(Customer customer) onOpenLedger;
+  final void Function(Customer customer) onRecordPayment;
+  final void Function(Customer customer) onViewHistory;
+  final VoidCallback? onQuickRecordPayment;
 
   @override
   State<CollectionScreen> createState() => _CollectionScreenState();
@@ -44,16 +47,16 @@ class _CollectionScreenState extends State<CollectionScreen> {
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
   String _computeStatus(Customer c, DateTime today, int overdueDays) {
-    if (c.outstandingBalance <= 0) return 'Settled';
-    if (c.dueDate == null) return 'Pending Due';
+    if (c.outstandingBalance <= 0) return 'Paid';
+    if (c.dueDate == null) return 'To Collect';
     final due = _dateOnly(c.dueDate!.toLocal());
     final diff = due.difference(today).inDays;
     if (diff == 0) return 'Due Today';
     if (diff < 0) {
-      if (diff.abs() >= overdueDays) return 'Defaulter';
+      if (diff.abs() >= overdueDays) return 'Long Overdue';
       return 'Overdue';
     }
-    if (diff <= 7) return 'Upcoming Due';
+    if (diff <= 7) return 'Due Soon';
     return 'Scheduled';
   }
 
@@ -92,12 +95,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
   }
 
   DateTime? _lastPaymentDateFor(Customer c) {
-    final payments = widget.workspace.localTransactions.where(
-      (t) =>
-          t.customerId == c.id &&
-          (t.txType == LocalTxType.payment || t.paymentAmount > 0),
-    );
+    final payments = widget.workspace.localTransactions
+        .where(
+          (t) =>
+              t.customerId == c.id &&
+              (t.txType == LocalTxType.payment || t.paymentAmount > 0),
+        )
+        .toList();
     if (payments.isEmpty) return null;
+    payments.sort((a, b) => b.timestamp.compareTo(a.timestamp));
     return payments.first.timestamp.toLocal();
   }
 
@@ -116,11 +122,14 @@ class _CollectionScreenState extends State<CollectionScreen> {
           SectionHeader(
             title: 'Payment Collection',
             subtitle:
-                'Track dues from real customer records (Defaulter threshold: $overdueDays+ days overdue)',
+                'See who owes you money and collect payments ($overdueDays+ days = Long Overdue)',
             trailing: FilledButton.icon(
-              onPressed: widget.onRecordPayment,
+              onPressed: widget.onQuickRecordPayment ??
+                  (filtered.isNotEmpty
+                      ? () => widget.onRecordPayment(filtered.first)
+                      : null),
               icon: const Icon(Icons.payments_outlined, size: 18),
-              label: const Text('Record Payment'),
+              label: const Text('Collect Payment'),
             ),
           ),
           const SizedBox(height: 12),
@@ -173,8 +182,8 @@ class _CollectionScreenState extends State<CollectionScreen> {
                           : 'No payments yet';
 
                       final statusColor = switch (status) {
-                        'Settled' => VyaPoraTheme.accentTeal,
-                        'Defaulter' => VyaPoraTheme.dangerRed,
+                        'Paid' => VyaPoraTheme.accentTeal,
+                        'Long Overdue' => VyaPoraTheme.dangerRed,
                         'Overdue' => VyaPoraTheme.warningAmber,
                         'Due Today' => VyaPoraTheme.primaryNavy,
                         _ => VyaPoraTheme.textMuted,
@@ -257,16 +266,34 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                 spacing: 8,
                                 runSpacing: 8,
                                 children: [
+                                  if (c.outstandingBalance > 0)
+                                    FilledButton.icon(
+                                      onPressed: () => widget.onRecordPayment(c),
+                                      icon: const Icon(Icons.currency_rupee_rounded, size: 16),
+                                      label: const Text('Collect Payment'),
+                                    ),
+                                  if (c.outstandingBalance > 0)
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        showDialog<void>(
+                                          context: context,
+                                          builder: (_) => PaymentReminderDialog(
+                                            customer: c,
+                                            merchantName: widget
+                                                .workspace.settings.businessName,
+                                            upiId: widget.workspace.settings.upiId,
+                                          ),
+                                        );
+                                      },
+                                      icon: const Icon(Icons.message_outlined, size: 16),
+                                      label: const Text('Remind'),
+                                    ),
                                   OutlinedButton(
-                                    onPressed: widget.onOpenLedger,
-                                    child: const Text('Open Ledger'),
-                                  ),
-                                  FilledButton.tonal(
-                                    onPressed: widget.onRecordPayment,
-                                    child: const Text('Record Payment'),
+                                    onPressed: () => widget.onOpenLedger(c),
+                                    child: const Text('View Khata'),
                                   ),
                                   TextButton(
-                                    onPressed: widget.onViewHistory,
+                                    onPressed: () => widget.onViewHistory(c),
                                     child: const Text('History'),
                                   ),
                                 ],

@@ -16,6 +16,23 @@ class SyncCenterScreen extends StatelessWidget {
   final WorkspaceController workspace;
   final bool isDesktop;
 
+  static String _friendlyOpLabel(OutboxOperation op) {
+    return switch (op.operationType) {
+      'customer_create' => 'New Customer',
+      'customer_update' => 'Customer Edit',
+      'product_create' => 'New Item',
+      'product_update' => 'Item Edit',
+      'cash_sale' => 'Cash / UPI Bill',
+      'credit_sale' => 'Credit Bill (Khata)',
+      'payment' => 'Payment Received',
+      'stock_addition' => 'Stock Added',
+      'stock_reduction' => 'Stock Reduced',
+      'stock_adjustment' => 'Stock Adjusted',
+      'reversal' => 'Cancelled / Reversed Entry',
+      _ => op.operationType,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final lastSyncText = workspace.lastOutboxSyncedAt != null
@@ -30,8 +47,8 @@ class SyncCenterScreen extends StatelessWidget {
       padding: EdgeInsets.all(isDesktop ? 24 : 16),
       children: [
         const SectionHeader(
-          title: 'Synchronization Center',
-          subtitle: 'Persistent outbox queue, cloud status & conflict resolution',
+          title: 'Cloud Backup & Sync',
+          subtitle: 'Keep your shop records safely backed up across devices',
         ),
         const SizedBox(height: 14),
         Card(
@@ -60,10 +77,10 @@ class SyncCenterScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           isOnline
-                              ? 'Connected to Sync Server'
+                              ? 'Connected & Ready to Backup'
                               : (workspace.isNetworkAvailable
-                                  ? 'Server Unavailable (Local Mode)'
-                                  : 'Offline Mode Active'),
+                                  ? 'Working Offline (Saved on Device)'
+                                  : 'No Internet (Saved on Device)'),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -113,22 +130,22 @@ class SyncCenterScreen extends StatelessWidget {
           runSpacing: 10,
           children: [
             _SyncCounterChip(
-              label: 'Pending',
+              label: 'Waiting to Sync',
               count: workspace.outboxPendingCount,
               color: VyaPoraTheme.warningAmber,
             ),
             _SyncCounterChip(
-              label: 'Synced',
+              label: 'Backed Up',
               count: workspace.outboxSyncedCount,
               color: VyaPoraTheme.accentTeal,
             ),
             _SyncCounterChip(
-              label: 'Failed',
+              label: 'Needs Retry',
               count: workspace.outboxFailedCount,
               color: VyaPoraTheme.dangerRed,
             ),
             _SyncCounterChip(
-              label: 'Conflicts',
+              label: 'Needs Choice',
               count: workspace.unresolvedConflictCount,
               color: VyaPoraTheme.primaryNavy,
             ),
@@ -136,8 +153,8 @@ class SyncCenterScreen extends StatelessWidget {
         ),
         const SizedBox(height: 18),
         SectionHeader(
-          title: 'Outbox Operations (${workspace.outboxOperations.length})',
-          subtitle: 'Ordered by local sequence; persisted across restarts',
+          title: 'Recent Sync Entries (${workspace.outboxOperations.length})',
+          subtitle: 'Saved safely on this device even if you restart or lose internet',
         ),
         const SizedBox(height: 8),
         if (workspace.outboxOperations.isEmpty)
@@ -170,11 +187,11 @@ class SyncCenterScreen extends StatelessWidget {
                     },
                   ),
                   title: Text(
-                    '#${op.localSequence} • ${op.operationType} (${op.entityType})',
+                    _friendlyOpLabel(op),
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                   subtitle: Text(
-                    'Status: ${op.status.value} • Retries: ${op.retryCount}${op.lastError != null ? '\nError: ${op.lastError}' : ''}',
+                    'Status: ${op.status == OutboxStatus.synced ? 'Backed up' : (op.status == OutboxStatus.pending ? 'Waiting to sync' : op.status.value)}${op.retryCount > 0 ? ' • Retries: ${op.retryCount}' : ''}${op.lastError != null ? '\nNote: ${op.lastError}' : ''}',
                   ),
                   trailing: Text(
                     DateFormat.jm().format(op.clientTimestamp.toLocal()),
@@ -211,32 +228,33 @@ class SyncCenterScreen extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${c.entityType.toUpperCase()} Conflict • ${c.conflictingField}',
+                        '${c.entityType == 'customer' ? 'Customer' : 'Item'} Edited on Two Devices',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Entity: ${c.entityId} • Local v${c.localVersion} vs Server v${c.serverVersion}',
+                        'Choose which copy to keep (Device v${c.localVersion} vs Cloud v${c.serverVersion})',
                         style: const TextStyle(
                           fontSize: 12.5,
                           color: VyaPoraTheme.textMuted,
                         ),
                       ),
                       const SizedBox(height: 8),
-                      Text('Local Payload: ${c.localPayload}'),
+                      Text('This Device: ${c.localPayload['name'] ?? c.localPayload}'),
                       const SizedBox(height: 4),
-                      Text('Server Payload: ${c.serverPayload}'),
+                      Text('Cloud Copy: ${c.serverPayload['name'] ?? c.serverPayload}'),
                       const SizedBox(height: 12),
                       Wrap(
                         spacing: 8,
+                        runSpacing: 8,
                         children: [
                           OutlinedButton(
                             onPressed: () async {
                               final ok = await confirmActionDialog(
                                 context,
-                                title: 'Keep Server Version?',
+                                title: 'Keep Cloud Copy?',
                                 message:
-                                    'Resolve conflict by keeping server v${c.serverVersion}?',
+                                    'Use the cloud version for this ${c.entityType}?',
                               );
                               if (ok) {
                                 await workspace.resolveEntityConflict(
@@ -245,15 +263,15 @@ class SyncCenterScreen extends StatelessWidget {
                                 );
                               }
                             },
-                            child: const Text('Keep Server'),
+                            child: const Text('Keep Cloud Copy'),
                           ),
                           FilledButton(
                             onPressed: () async {
                               final ok = await confirmActionDialog(
                                 context,
-                                title: 'Keep Local Version?',
+                                title: 'Keep My Device Copy?',
                                 message:
-                                    'Resolve conflict by applying local edits to server?',
+                                    'Save your device changes to the cloud?',
                               );
                               if (ok) {
                                 await workspace.resolveEntityConflict(
@@ -262,7 +280,7 @@ class SyncCenterScreen extends StatelessWidget {
                                 );
                               }
                             },
-                            child: const Text('Keep Local'),
+                            child: const Text('Keep My Device Copy'),
                           ),
                         ],
                       ),
@@ -287,6 +305,23 @@ class _SyncCounterChip extends StatelessWidget {
   final String label;
   final int count;
   final Color color;
+
+  static String _friendlyOpLabel(OutboxOperation op) {
+    return switch (op.operationType) {
+      'customer_create' => 'New Customer',
+      'customer_update' => 'Customer Edit',
+      'product_create' => 'New Item',
+      'product_update' => 'Item Edit',
+      'cash_sale' => 'Cash / UPI Bill',
+      'credit_sale' => 'Credit Bill (Khata)',
+      'payment' => 'Payment Received',
+      'stock_addition' => 'Stock Added',
+      'stock_reduction' => 'Stock Reduced',
+      'stock_adjustment' => 'Stock Adjusted',
+      'reversal' => 'Cancelled / Reversed Entry',
+      _ => op.operationType,
+    };
+  }
 
   @override
   Widget build(BuildContext context) {

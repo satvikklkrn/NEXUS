@@ -22,10 +22,24 @@ class DashboardService {
   Future<DashboardAnalytics> loadAnalytics() async {
     final summary = await _db.transactions.getDashboardSummary();
     final txs = await _db.transactions.getAll();
+    final history = await _db.history.getHistory();
+    final reversedIds = <String>{
+      for (final h in history)
+        if (h.actionType == 'transaction_reversed' &&
+            h.relatedTransactionId.isNotEmpty)
+          h.relatedTransactionId,
+      for (final t in txs)
+        if (t.txType == LocalTxType.reversal)
+          ...?(() {
+            final m = RegExp(r'^Reversal of ([^:]+):').firstMatch(t.itemDetails);
+            return m != null ? [m.group(1)!] : null;
+          })(),
+    };
     final now = DateTime.now();
 
     var monthlyPaise = 0;
     for (final t in txs) {
+      if (reversedIds.contains(t.id)) continue;
       final local = t.timestamp.toLocal();
       final isSale = t.txType == LocalTxType.cashSale ||
           t.txType == LocalTxType.creditSale;

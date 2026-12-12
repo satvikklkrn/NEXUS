@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../../core/app_theme.dart';
-import '../../domain/models/merchant_transaction.dart';
+import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
 import '../widgets/fintech_widgets.dart';
 
@@ -11,10 +11,12 @@ class TransactionHistoryScreen extends StatefulWidget {
     super.key,
     required this.workspace,
     required this.isDesktop,
+    this.initialQuery = '',
   });
 
   final WorkspaceController workspace;
   final bool isDesktop;
+  final String initialQuery;
 
   @override
   State<TransactionHistoryScreen> createState() =>
@@ -22,23 +24,157 @@ class TransactionHistoryScreen extends StatefulWidget {
 }
 
 class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
-  String _filter = 'all'; // all | sales | payments | stock
+  String _filter = 'all'; // all | sales | payments | stock | audit
   int _visibleLimit = 40;
+  late TextEditingController _searchCtrl;
+  String _query = '';
+
+  @override
+  void initState() {
+    super.initState();
+    _query = widget.initialQuery;
+    _searchCtrl = TextEditingController(text: widget.initialQuery);
+  }
+
+  @override
+  void didUpdateWidget(covariant TransactionHistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialQuery != oldWidget.initialQuery) {
+      _query = widget.initialQuery;
+      _searchCtrl.text = widget.initialQuery;
+    }
+  }
+
+  @override
+  void dispose() {
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  static String _friendlyAction(String raw) {
+    return switch (raw) {
+      'customer_created' => 'Customer Added',
+      'customer_edited' => 'Customer Updated',
+      'customer_deleted' => 'Customer Removed',
+      'product_created' => 'Item Added',
+      'product_edited' => 'Item Updated',
+      'product_deleted' => 'Item Removed',
+      'stock_added' => 'Stock Added',
+      'stock_reduced' => 'Stock Reduced',
+      'sale_stock_deduction' => 'Stock Sold',
+      'credit_sale_recorded' => 'Credit Bill Saved',
+      'cash_sale_recorded' => 'Cash/UPI Bill Saved',
+      'payment_recorded' => 'Payment Received',
+      'transaction_reversed' => 'Entry Cancelled / Reversed',
+      'reversal_stock_restoration' => 'Stock Restored (Reversal)',
+      'conflict_resolved' => 'Sync Difference Resolved',
+      'supplier_created' => 'Supplier Added',
+      'supplier_purchase' => 'Supplier Purchase Recorded',
+      'supplier_payment' => 'Supplier Paid',
+      'team_member_invited' => 'Team Member Added',
+      'team_access_revoked' => 'Team Access Removed',
+      _ => raw.replaceAll('_', ' '),
+    };
+  }
+
+  Future<void> _confirmAndReverse(LocalTransaction t) async {
+    final formKey = GlobalKey<FormState>();
+    final reasonCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reverse Transaction?'),
+        content: SizedBox(
+          width: 400,
+          child: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Reverse ${t.txType.label} of ₹${(t.txType == LocalTxType.payment ? t.paymentAmount : t.totalAmount).toStringAsFixed(2)} for ${t.customerName}? '
+                  'Original records and audit history will be preserved.',
+                ),
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: reasonCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Reversal Reason *',
+                    hintText: 'e.g., Customer returned items / Wrong entry',
+                  ),
+                  validator: (v) => (v == null || v.trim().isEmpty)
+                      ? 'Reason is required'
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: VyaPoraTheme.dangerRed,
+            ),
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.of(ctx).pop(true);
+              }
+            },
+            child: const Text('Reverse'),
+          ),
+        ],
+      ),
+    );
+    final reason = reasonCtrl.text.trim();
+    reasonCtrl.dispose();
+    if (confirmed != true || !mounted) return;
+    try {
+      await widget.workspace.reverseTransaction(
+        transactionId: t.id,
+        reason: reason,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Transaction reversed and audit logged.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
-    final allTxs = widget.workspace.allTransactions;
+    final allTxs = widget.workspace.localTransactions;
+    final reversedIds = widget.workspace.reversedTransactionIds;
     final stockChanges = widget.workspace.stockMovements;
     final auditEntries = widget.workspace.historyEntries;
 
+    final q = _query.trim().toLowerCase();
     final filteredTxs = allTxs.where((t) {
+      if (q.isNotEmpty &&
+          !t.customerName.toLowerCase().contains(q) &&
+          !t.itemDetails.toLowerCase().contains(q) &&
+          !t.notes.toLowerCase().contains(q)) {
+        return false;
+      }
       if (_filter == 'sales') {
-        return t.txType == TxType.sale || t.txType == TxType.creditGiven;
+        return t.txType == LocalTxType.cashSale ||
+            t.txType == LocalTxType.creditSale;
       }
       if (_filter == 'payments') {
-        return t.txType == TxType.creditReceived ||
-            (t.txType == TxType.sale && t.paymentMethod != 'credit');
+        return t.txType == LocalTxType.payment ||
+            ((t.txType == LocalTxType.cashSale ||
+                    t.txType == LocalTxType.creditSale) &&
+                t.paymentAmount > 0);
       }
       return true;
     }).toList();
@@ -49,10 +185,29 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const SectionHeader(
-            title: 'Transaction & Stock History',
-            subtitle: 'Sales, payments, stock adjustments, timestamps & sync status',
+            title: 'Bills, Payments & Stock History',
+            subtitle: 'Search any customer, bill, payment, or stock update',
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _searchCtrl,
+            decoration: InputDecoration(
+              hintText: 'Search by customer or item name...',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: _query.isNotEmpty
+                  ? IconButton(
+                      tooltip: 'Clear search',
+                      onPressed: () {
+                        _searchCtrl.clear();
+                        setState(() => _query = '');
+                      },
+                      icon: const Icon(Icons.clear),
+                    )
+                  : null,
+            ),
+            onChanged: (v) => setState(() => _query = v),
+          ),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -105,15 +260,15 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                                 child: Icon(Icons.history_rounded, size: 18),
                               ),
                               title: Text(
-                                h.actionType,
+                                _friendlyAction(h.actionType),
                                 style: const TextStyle(
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
                               subtitle: Text(
-                                'Ref: ${h.relatedTransactionId}\n${h.previousValue.isEmpty ? '' : '${h.previousValue} → '}${h.newValue}\n${DateFormat.yMMMd().add_jm().format(h.timestamp.toLocal())}',
+                                '${h.description.isNotEmpty ? h.description : (h.previousValue.isEmpty ? h.newValue : '${h.previousValue} → ${h.newValue}')}\n${DateFormat.yMMMd().add_jm().format(h.timestamp.toLocal())}',
                               ),
-                              isThreeLine: true,
+                              isThreeLine: false,
                             ),
                           );
                         },
@@ -205,37 +360,120 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
                             );
                           }
                           final t = filteredTxs[index];
+                          final isReversed = reversedIds.contains(t.id);
+                          final isReversalEntry = t.txType == LocalTxType.reversal;
+                          final canReverse = !isReversed &&
+                              !isReversalEntry &&
+                              t.txType != LocalTxType.stockAdjustment;
+                          final displayAmount = t.txType == LocalTxType.payment
+                              ? t.paymentAmount
+                              : t.totalAmount;
+                          final syncLabel = t.syncStatus == 'local'
+                              ? 'pending'
+                              : t.syncStatus;
+                          final syncColor = switch (syncLabel) {
+                            'synced' => VyaPoraTheme.accentTeal,
+                            'conflict' || 'failed' => VyaPoraTheme.dangerRed,
+                            _ => VyaPoraTheme.warningAmber,
+                          };
                           return Card(
                             child: ListTile(
-                              title: Text(
-                                t.customerName,
-                                style: const TextStyle(fontWeight: FontWeight.w700),
-                              ),
-                              subtitle: Text(
-                                '${t.txType.label} • ${t.paymentMethod.toUpperCase()} • ${DateFormat.yMMMd().add_jm().format(t.createdAt.toLocal())}',
-                              ),
-                              trailing: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.end,
+                              title: Wrap(
+                                spacing: 8,
+                                runSpacing: 4,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
-                                    currency.format(t.amount),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                  Text(
-                                    t.syncStatus.value,
+                                    t.customerName,
                                     style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: t.syncStatus == SyncStatus.synced
-                                          ? VyaPoraTheme.accentTeal
-                                          : t.syncStatus == SyncStatus.conflict
-                                              ? VyaPoraTheme.dangerRed
-                                              : VyaPoraTheme.warningAmber,
+                                      fontWeight: FontWeight.w700,
+                                      decoration: isReversed
+                                          ? TextDecoration.lineThrough
+                                          : null,
                                     ),
                                   ),
+                                  if (isReversed)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: VyaPoraTheme.dangerRed
+                                            .withValues(alpha: 0.12),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Text(
+                                        'Reversed',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: VyaPoraTheme.dangerRed,
+                                        ),
+                                      ),
+                                    )
+                                  else if (isReversalEntry)
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: VyaPoraTheme.warningAmber
+                                            .withValues(alpha: 0.14),
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      child: const Text(
+                                        'Reversal',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: VyaPoraTheme.warningAmber,
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                              subtitle: Text(
+                                '${t.txType.label} • ${t.paymentMethod.toUpperCase()} • ${DateFormat.yMMMd().add_jm().format(t.timestamp.toLocal())}${t.itemDetails.isNotEmpty ? '\n${t.itemDetails}' : ''}',
+                              ),
+                              isThreeLine: t.itemDetails.isNotEmpty,
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
+                                    children: [
+                                      Text(
+                                        currency.format(displayAmount),
+                                        style: TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          decoration: isReversed
+                                              ? TextDecoration.lineThrough
+                                              : null,
+                                        ),
+                                      ),
+                                      Text(
+                                        syncLabel,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: syncColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  if (canReverse)
+                                    IconButton(
+                                      tooltip: 'Reverse Transaction',
+                                      onPressed: () => _confirmAndReverse(t),
+                                      icon: const Icon(
+                                        Icons.undo_rounded,
+                                        size: 19,
+                                        color: VyaPoraTheme.dangerRed,
+                                      ),
+                                    ),
                                 ],
                               ),
                             ),

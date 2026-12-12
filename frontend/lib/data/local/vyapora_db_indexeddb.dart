@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 
 import 'package:idb_shim/idb_browser.dart';
 import 'package:uuid/uuid.dart';
@@ -155,6 +155,405 @@ class IndexedDbVyaporaDatabase implements VyaporaDatabase {
   Future<void> close() async {
     _db?.close();
     _db = null;
+  }
+
+  @override
+  Future<RemoteApplyResult> applyRemoteChanges({
+    required List<Map<String, dynamic>> customers,
+    required List<Map<String, dynamic>> products,
+    required List<Map<String, dynamic>> sales,
+    required List<Map<String, dynamic>> payments,
+    required List<Map<String, dynamic>> stockMovements,
+  }) async {
+    final db = await database;
+    final protectedCustomers = <String>{};
+    final protectedProducts = <String>{};
+    final protectedTxs = <String>{};
+    final localOutboxOps = <String>{};
+
+    final outboxOps = await outbox.getAll();
+    for (final op in outboxOps) {
+      localOutboxOps.add(op.operationId);
+      if (op.status == OutboxStatus.synced) continue;
+      if (op.entityType == 'customer') {
+        protectedCustomers.add(op.entityId);
+      } else if (op.entityType == 'product') {
+        protectedProducts.add(op.entityId);
+      } else if (op.entityType == 'sale') {
+        protectedTxs.add(op.entityId);
+        final cid = op.payload['customer_id'];
+        if (cid is String && cid.isNotEmpty) protectedCustomers.add(cid);
+        final items = op.payload['items'];
+        if (items is List) {
+          for (final item in items) {
+            if (item is Map && item['product_id'] is String) {
+              protectedProducts.add(item['product_id'] as String);
+            }
+          }
+        }
+      } else if (op.entityType == 'payment') {
+        protectedTxs.add(op.entityId);
+        final cid = op.payload['customer_id'];
+        if (cid is String && cid.isNotEmpty) protectedCustomers.add(cid);
+      } else if (op.entityType == 'stock_movement') {
+        protectedTxs.add(op.entityId);
+        final pid = op.payload['product_id'];
+        if (pid is String && pid.isNotEmpty) protectedProducts.add(pid);
+      } else if (op.entityType == 'reversal') {
+        protectedTxs.add(op.entityId);
+        final targetId = op.payload['target_transaction_id'];
+        if (targetId is String && targetId.isNotEmpty) {
+          protectedTxs.add(targetId);
+        }
+      }
+    }
+
+    final unresolvedConflicts = await conflicts.getUnresolved();
+    for (final c in unresolvedConflicts) {
+      if (c.entityType == 'customer') protectedCustomers.add(c.entityId);
+      if (c.entityType == 'product') protectedProducts.add(c.entityId);
+    }
+
+    var appliedCount = 0;
+    var skippedCount = 0;
+    final errors = <String>[];
+
+    final txn = db.transaction(
+      [
+        _customersStore,
+        _inventoryStore,
+        _txStore,
+        _historyStore,
+      ],
+      idbModeReadWrite,
+    );
+    final custStore = txn.objectStore(_customersStore);
+    final invStore = txn.objectStore(_inventoryStore);
+    final txStore = txn.objectStore(_txStore);
+    final histStore = txn.objectStore(_historyStore);
+
+    // 1. Customers
+    for (final raw in customers) {
+      final id = raw['id']?.toString() ?? '';
+      final name = raw['name']?.toString().trim() ?? '';
+      final phone = raw['phone']?.toString().trim() ?? '';
+      if (id.isEmpty || name.isEmpty) {
+        errors.add('Remote customer missing required id or name.');
+        continue;
+      }
+      if (protectedCustomers.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final existingRaw = await custStore.getObject(id);
+      final remoteVer = (raw['version'] as num?)?.toInt() ?? 1;
+      final createdAt = raw['created_at']?.toString() ??
+          DateTime.now().toUtc().toIso8601String();
+      final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+
+      if (existingRaw != null) {
+        final existing =
+            Customer.fromMap(Map<String, dynamic>.from(existingRaw as Map));
+        if (existing.version > remoteVer) {
+          skippedCount++;
+          continue;
+        }
+        await custStore.put({
+          'id': id,
+          'name': name,
+          'phone': phone,
+          'address': (raw['address'] as String?) ?? existing.address,
+          'total_credit': (raw['total_credit'] as num?)?.toDouble() ??
+              existing.totalCreditGiven,
+          'total_paid':
+              (raw['total_paid'] as num?)?.toDouble() ?? existing.totalPaid,
+          'outstanding_balance':
+              (raw['outstanding_balance'] as num?)?.toDouble() ??
+                  existing.outstandingBalance,
+          'notes': (raw['notes'] as String?) ?? existing.notes,
+          'version': remoteVer,
+          'due_date': raw['due_date']?.toString() ??
+              existing.dueDate?.toUtc().toIso8601String(),
+          'created_at': existing.createdAt.toUtc().toIso8601String(),
+          'updated_at': updatedAt,
+          'last_activity_at':
+              raw['last_activity_at']?.toString() ?? updatedAt,
+        });
+      } else {
+        await custStore.put({
+          'id': id,
+          'name': name,
+          'phone': phone,
+          'address': (raw['address'] as String?) ?? '',
+          'total_credit': (raw['total_credit'] as num?)?.toDouble() ?? 0.0,
+          'total_paid': (raw['total_paid'] as num?)?.toDouble() ?? 0.0,
+          'outstanding_balance':
+              (raw['outstanding_balance'] as num?)?.toDouble() ?? 0.0,
+          'notes': (raw['notes'] as String?) ?? '',
+          'version': remoteVer,
+          'due_date': raw['due_date']?.toString(),
+          'created_at': createdAt,
+          'updated_at': updatedAt,
+          'last_activity_at':
+              raw['last_activity_at']?.toString() ?? updatedAt,
+        });
+      }
+      appliedCount++;
+    }
+
+    // 2. Products
+    for (final raw in products) {
+      final id = raw['id']?.toString() ?? '';
+      final name = raw['name']?.toString().trim() ?? '';
+      final priceNum = raw['selling_price'] as num?;
+      if (id.isEmpty || name.isEmpty || priceNum == null) {
+        errors.add('Remote product missing required id, name, or selling_price.');
+        continue;
+      }
+      if (protectedProducts.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final existingRaw = await invStore.getObject(id);
+      final remoteVer = (raw['version'] as num?)?.toInt() ?? 1;
+      if (existingRaw != null) {
+        final existing =
+            Product.fromMap(Map<String, dynamic>.from(existingRaw as Map));
+        if (existing.version > remoteVer) {
+          skippedCount++;
+          continue;
+        }
+      }
+      final createdAt = raw['created_at']?.toString() ??
+          DateTime.now().toUtc().toIso8601String();
+      final updatedAt = raw['updated_at']?.toString() ?? createdAt;
+      await invStore.put({
+        'id': id,
+        'name': name,
+        'sku': (raw['sku'] as String?) ?? '',
+        'category': (raw['category'] as String?) ?? 'General',
+        'selling_price': priceNum.toDouble(),
+        'purchase_price': (raw['purchase_price'] as num?)?.toDouble(),
+        'current_stock': (raw['current_stock'] as num?)?.toInt() ?? 0,
+        'low_stock_threshold':
+            (raw['low_stock_threshold'] as num?)?.toInt() ?? 5,
+        'unit': (raw['unit'] as String?) ?? 'unit',
+        'version': remoteVer,
+        'created_at': createdAt,
+        'updated_at': updatedAt,
+      });
+      appliedCount++;
+    }
+
+    // 3. Sales
+    for (final raw in sales) {
+      final id = raw['id']?.toString() ?? '';
+      final txType = raw['tx_type']?.toString() ?? '';
+      final totalNum = raw['total_amount'] as num?;
+      final createdAt = raw['created_at']?.toString() ?? '';
+      if (id.isEmpty || txType.isEmpty || totalNum == null || createdAt.isEmpty) {
+        errors.add('Remote sale missing required fields.');
+        continue;
+      }
+      if (txType != 'cash_sale' &&
+          txType != 'credit_sale' &&
+          txType != 'reversal') {
+        errors.add('Unsupported remote sale tx_type "$txType" for $id.');
+        continue;
+      }
+      if (protectedTxs.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final customerId = raw['customer_id']?.toString();
+      var customerName = 'Walk-in Customer';
+      if (customerId != null && customerId.isNotEmpty) {
+        final cRaw = await custStore.getObject(customerId);
+        if (cRaw == null) {
+          errors.add(
+            'Referential integrity error: sale $id references missing customer $customerId.',
+          );
+          continue;
+        }
+        customerName = (cRaw as Map)['name'] as String;
+      }
+
+      final existingTx = await txStore.getObject(id);
+      if (existingTx != null) {
+        final txMap = Map<String, dynamic>.from(existingTx as Map);
+        if (txMap['sync_status'] != 'synced') {
+          txMap['sync_status'] = 'synced';
+          await txStore.put(txMap);
+          appliedCount++;
+        } else {
+          skippedCount++;
+        }
+        continue;
+      }
+
+      final itemDetails = (raw['item_details'] as String?) ?? '';
+      await txStore.put({
+        'id': id,
+        'tx_type': txType,
+        'customer_id': customerId,
+        'customer_name': customerName,
+        'item_details': itemDetails,
+        'total_amount': totalNum.toDouble(),
+        'payment_amount': (raw['payment_amount'] as num?)?.toDouble() ?? 0.0,
+        'payment_method': (raw['payment_method'] as String?) ?? 'cash',
+        'timestamp': createdAt,
+        'notes': (raw['notes'] as String?) ?? '',
+        'sync_status': 'synced',
+        'submission_id': null,
+      });
+      if (txType == 'reversal') {
+        final m = RegExp(r'^Reversal of ([^:]+):').firstMatch(itemDetails);
+        if (m != null) {
+          final targetId = m.group(1)!;
+          final allHist = await histStore.getAll();
+          final alreadyMarked = allHist.any((h) {
+            final hm = h as Map;
+            return hm['related_transaction_id'] == targetId &&
+                hm['action_type'] == 'transaction_reversed';
+          });
+          if (!alreadyMarked) {
+            await histStore.put({
+              'id': _uuid.v4(),
+              'related_transaction_id': targetId,
+              'action_type': 'transaction_reversed',
+              'previous_value': '${totalNum.toDouble()}',
+              'new_value': '0.0',
+              'timestamp': createdAt,
+              'related_entity_id': customerId ?? '',
+              'description':
+                  'Synced reversal $id: ${(raw['notes'] as String?) ?? ''}',
+            });
+          }
+        }
+      }
+      appliedCount++;
+    }
+
+    // 4. Payments
+    for (final raw in payments) {
+      final id = raw['id']?.toString() ?? '';
+      final customerId = raw['customer_id']?.toString() ?? '';
+      final amountNum = raw['amount'] as num?;
+      final createdAt = raw['created_at']?.toString() ?? '';
+      if (id.isEmpty ||
+          customerId.isEmpty ||
+          amountNum == null ||
+          createdAt.isEmpty) {
+        errors.add('Remote payment missing required fields.');
+        continue;
+      }
+      if (protectedTxs.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final cRaw = await custStore.getObject(customerId);
+      if (cRaw == null) {
+        errors.add(
+          'Referential integrity error: payment $id references missing customer $customerId.',
+        );
+        continue;
+      }
+      final customerName = (cRaw as Map)['name'] as String;
+      final existingTx = await txStore.getObject(id);
+      if (existingTx != null) {
+        final txMap = Map<String, dynamic>.from(existingTx as Map);
+        if (txMap['sync_status'] != 'synced') {
+          txMap['sync_status'] = 'synced';
+          await txStore.put(txMap);
+          appliedCount++;
+        } else {
+          skippedCount++;
+        }
+        continue;
+      }
+      final method = (raw['payment_method'] as String?) ?? 'cash';
+      final amount = amountNum.toDouble();
+      await txStore.put({
+        'id': id,
+        'tx_type': LocalTxType.payment.value,
+        'customer_id': customerId,
+        'customer_name': customerName,
+        'item_details': 'Payment (${method.toUpperCase()})',
+        'total_amount': amount,
+        'payment_amount': amount,
+        'payment_method': method,
+        'timestamp': createdAt,
+        'notes': (raw['notes'] as String?) ?? 'Payment collected',
+        'sync_status': 'synced',
+        'submission_id': null,
+      });
+      appliedCount++;
+    }
+
+    // 5. Stock movements
+    for (final raw in stockMovements) {
+      final id = raw['id']?.toString() ?? '';
+      final productId = raw['product_id']?.toString() ?? '';
+      final deltaNum = raw['delta_qty'] as num?;
+      final createdAt = raw['created_at']?.toString() ?? '';
+      final opId = raw['operation_id']?.toString() ?? '';
+      final reason = (raw['reason'] as String?) ?? '';
+      if (id.isEmpty ||
+          productId.isEmpty ||
+          deltaNum == null ||
+          createdAt.isEmpty) {
+        errors.add('Remote stock movement missing required fields.');
+        continue;
+      }
+      if (localOutboxOps.contains(opId) ||
+          (opId.contains(':') &&
+              (reason.startsWith('Sale ') || reason.startsWith('Reversal ')))) {
+        skippedCount++;
+        continue;
+      }
+      if (protectedTxs.contains(id)) {
+        skippedCount++;
+        continue;
+      }
+      final pRaw = await invStore.getObject(productId);
+      if (pRaw == null) {
+        errors.add(
+          'Referential integrity error: stock movement $id references missing product $productId.',
+        );
+        continue;
+      }
+      final prod = Product.fromMap(Map<String, dynamic>.from(pRaw as Map));
+      final existingTx = await txStore.getObject(id);
+      if (existingTx != null) {
+        skippedCount++;
+        continue;
+      }
+      final delta = deltaNum.toInt();
+      await txStore.put({
+        'id': id,
+        'tx_type': LocalTxType.stockAdjustment.value,
+        'customer_id': null,
+        'customer_name': prod.name,
+        'item_details':
+            '${prod.name} (${delta >= 0 ? '+$delta' : '$delta'} ${prod.unit})',
+        'total_amount': 0.0,
+        'payment_amount': 0.0,
+        'payment_method': 'stock',
+        'timestamp': createdAt,
+        'notes': reason.isEmpty ? 'Synced stock adjustment' : reason,
+        'sync_status': 'synced',
+        'submission_id': null,
+      });
+      appliedCount++;
+    }
+
+    await txn.completed;
+
+    return RemoteApplyResult(
+      appliedCount: appliedCount,
+      skippedCount: skippedCount,
+      errors: errors,
+    );
   }
 }
 
@@ -900,7 +1299,7 @@ class _IdbTransactionRepo implements TransactionRepository {
       'timestamp': now.toIso8601String(),
       'related_entity_id': currentCust.id,
       'description':
-          '${txType.label} â‚¹${total.toStringAsFixed(2)} for ${currentCust.name}',
+          '${txType.label} ₹${total.toStringAsFixed(2)} for ${currentCust.name}',
     });
     await owner._enqueueOutboxInTxn(
       txn,
@@ -926,6 +1325,23 @@ class _IdbTransactionRepo implements TransactionRepository {
   }
 
   @override
+  Future<void> updateSyncStatus(String transactionId, String syncStatus) async {
+    final db = await owner.database;
+    final txn = db.transaction(
+      IndexedDbVyaporaDatabase._txStore,
+      idbModeReadWrite,
+    );
+    final store = txn.objectStore(IndexedDbVyaporaDatabase._txStore);
+    final raw = await store.getObject(transactionId);
+    if (raw != null) {
+      final map = Map<String, dynamic>.from(raw as Map);
+      map['sync_status'] = syncStatus;
+      await store.put(map);
+    }
+    await txn.completed;
+  }
+
+  @override
   Future<LocalTransaction> reverseTransaction({
     required String transactionId,
     required String reason,
@@ -936,6 +1352,11 @@ class _IdbTransactionRepo implements TransactionRepository {
     }
     if (orig.txType == LocalTxType.reversal) {
       throw StateError('Cannot reverse a reversal transaction.');
+    }
+    if (orig.txType == LocalTxType.stockAdjustment) {
+      throw StateError(
+        'Stock adjustments cannot be reversed directly; record a counter-adjustment instead.',
+      );
     }
     final existingHistory =
         await owner.history.getHistory(relatedTransactionId: transactionId);
@@ -964,13 +1385,91 @@ class _IdbTransactionRepo implements TransactionRepository {
       [
         IndexedDbVyaporaDatabase._txStore,
         IndexedDbVyaporaDatabase._customersStore,
+        IndexedDbVyaporaDatabase._inventoryStore,
         IndexedDbVyaporaDatabase._historyStore,
         IndexedDbVyaporaDatabase._outboxStore,
       ],
       idbModeReadWrite,
     );
 
+    final histStore = txn.objectStore(IndexedDbVyaporaDatabase._historyStore);
+    final allHistoryRaw = await histStore.getAll();
+    final allHistory = allHistoryRaw
+        .map((e) => TransactionHistoryEntry.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    if (allHistory.any(
+      (h) =>
+          h.relatedTransactionId == transactionId &&
+          h.actionType == 'transaction_reversed',
+    )) {
+      txn.abort();
+      throw StateError('Transaction $transactionId has already been reversed.');
+    }
+
     await txn.objectStore(IndexedDbVyaporaDatabase._txStore).put(reversal.toMap());
+
+    // Restore stock exactly once if reversing a sale
+    if (orig.txType == LocalTxType.creditSale ||
+        orig.txType == LocalTxType.cashSale) {
+      final restoreByProduct = <String, int>{};
+      for (final h in allHistory) {
+        if (h.relatedTransactionId == transactionId &&
+            h.actionType == 'sale_stock_deduction' &&
+            h.relatedEntityId.isNotEmpty) {
+          final prev = int.tryParse(h.previousValue);
+          final next = int.tryParse(h.newValue);
+          if (prev != null && next != null && prev > next) {
+            restoreByProduct[h.relatedEntityId] =
+                (restoreByProduct[h.relatedEntityId] ?? 0) + (prev - next);
+          }
+        }
+      }
+      if (restoreByProduct.isEmpty) {
+        final outboxRaw = await txn
+            .objectStore(IndexedDbVyaporaDatabase._outboxStore)
+            .getAll();
+        for (final rawOp in outboxRaw) {
+          final op = OutboxOperation.fromMap(Map<String, dynamic>.from(rawOp as Map));
+          if (op.entityId == transactionId && op.entityType == 'sale') {
+            final items = op.payload['items'];
+            if (items is List) {
+              for (final item in items) {
+                if (item is Map && item['product_id'] is String) {
+                  final pid = item['product_id'] as String;
+                  final qty = (item['quantity'] as num?)?.toInt() ?? 0;
+                  if (qty > 0) {
+                    restoreByProduct[pid] = (restoreByProduct[pid] ?? 0) + qty;
+                  }
+                }
+              }
+            }
+            break;
+          }
+        }
+      }
+      final invStore = txn.objectStore(IndexedDbVyaporaDatabase._inventoryStore);
+      for (final entry in restoreByProduct.entries) {
+        final rawProd = await invStore.getObject(entry.key);
+        if (rawProd == null) continue;
+        final current =
+            Product.fromMap(Map<String, dynamic>.from(rawProd as Map));
+        final restoredQty = current.stockQty + entry.value;
+        await invStore.put(
+          current.copyWith(stockQty: restoredQty, updatedAt: now).toMap(),
+        );
+        await histStore.put({
+          'id': owner._uuid.v4(),
+          'related_transaction_id': reversalId,
+          'action_type': 'reversal_stock_restoration',
+          'previous_value': '${current.stockQty}',
+          'new_value': '$restoredQty',
+          'timestamp': now.toIso8601String(),
+          'related_entity_id': current.id,
+          'description':
+              'Restored ${entry.value} ${current.unit} of ${current.name} from reversal of ${orig.id}',
+        });
+      }
+    }
 
     if (orig.customerId != null) {
       final custStore = txn.objectStore(IndexedDbVyaporaDatabase._customersStore);
@@ -979,7 +1478,8 @@ class _IdbTransactionRepo implements TransactionRepository {
         final c = Customer.fromMap(Map<String, dynamic>.from(rawCust as Map));
         var nextCredit = c.totalCreditGiven;
         var nextPaid = c.totalPaid;
-        if (orig.txType == LocalTxType.creditSale) {
+        if (orig.txType == LocalTxType.creditSale ||
+            orig.txType == LocalTxType.cashSale) {
           final creditPortion = MoneyMath.clampZero(
             MoneyMath.subtract(orig.totalAmount, orig.paymentAmount),
           );
@@ -1010,7 +1510,7 @@ class _IdbTransactionRepo implements TransactionRepository {
       }
     }
 
-    await txn.objectStore(IndexedDbVyaporaDatabase._historyStore).put({
+    await histStore.put({
       'id': owner._uuid.v4(),
       'related_transaction_id': transactionId,
       'action_type': 'transaction_reversed',
@@ -1039,13 +1539,28 @@ class _IdbTransactionRepo implements TransactionRepository {
   @override
   Future<DashboardSummary> getDashboardSummary() async {
     final txs = await getAll();
+    final history = await owner.history.getHistory();
+    final reversedIds = <String>{
+      for (final h in history)
+        if (h.actionType == 'transaction_reversed' &&
+            h.relatedTransactionId.isNotEmpty)
+          h.relatedTransactionId,
+      for (final t in txs)
+        if (t.txType == LocalTxType.reversal)
+          ...?(() {
+            final m = RegExp(r'^Reversal of ([^:]+):').firstMatch(t.itemDetails);
+            return m != null ? [m.group(1)!] : null;
+          })(),
+    };
     final customers = await owner.customers.getAll();
     final products = await owner.inventory.getAll();
     final now = DateTime.now();
 
     final salesTxs = txs.where(
       (t) =>
-          t.txType == LocalTxType.cashSale || t.txType == LocalTxType.creditSale,
+          !reversedIds.contains(t.id) &&
+          (t.txType == LocalTxType.cashSale ||
+              t.txType == LocalTxType.creditSale),
     );
 
     final todaysSales = salesTxs
@@ -1055,23 +1570,26 @@ class _IdbTransactionRepo implements TransactionRepository {
               local.month == now.month &&
               local.day == now.day;
         })
-        .fold<double>(0.0, (sum, t) => sum + t.totalAmount);
+        .fold<double>(0.0, (sum, t) => MoneyMath.add(sum, t.totalAmount));
 
-    final totalSales =
-        salesTxs.fold<double>(0.0, (sum, t) => sum + t.totalAmount);
+    final totalSales = salesTxs.fold<double>(
+      0.0,
+      (sum, t) => MoneyMath.add(sum, t.totalAmount),
+    );
 
     final totalCollected = txs
         .where(
           (t) =>
-              t.txType == LocalTxType.payment ||
-              t.txType == LocalTxType.cashSale ||
-              t.txType == LocalTxType.creditSale,
+              !reversedIds.contains(t.id) &&
+              (t.txType == LocalTxType.payment ||
+                  t.txType == LocalTxType.cashSale ||
+                  t.txType == LocalTxType.creditSale),
         )
-        .fold<double>(0.0, (sum, t) => sum + t.paymentAmount);
+        .fold<double>(0.0, (sum, t) => MoneyMath.add(sum, t.paymentAmount));
 
     final totalDue = customers.fold<double>(
       0.0,
-      (sum, c) => sum + c.outstandingBalance,
+      (sum, c) => MoneyMath.add(sum, c.outstandingBalance),
     );
 
     return DashboardSummary(
@@ -1156,7 +1674,7 @@ class _IdbPaymentRepo implements PaymentRepository {
     if (MoneyMath.isGreater(roundedAmount, currentCust.outstandingBalance)) {
       txn.abort();
       throw ArgumentError(
-        'Payment â‚¹${roundedAmount.toStringAsFixed(2)} exceeds outstanding balance â‚¹${currentCust.outstandingBalance.toStringAsFixed(2)}.',
+        'Payment ₹${roundedAmount.toStringAsFixed(2)} exceeds outstanding balance ₹${currentCust.outstandingBalance.toStringAsFixed(2)}.',
       );
     }
 
@@ -1186,7 +1704,7 @@ class _IdbPaymentRepo implements PaymentRepository {
       'timestamp': now.toIso8601String(),
       'related_entity_id': currentCust.id,
       'description':
-          'Payment â‚¹${roundedAmount.toStringAsFixed(2)} (${paymentMethod.toUpperCase()}) from ${currentCust.name}',
+          'Payment ₹${roundedAmount.toStringAsFixed(2)} (${paymentMethod.toUpperCase()}) from ${currentCust.name}',
     });
     await owner._enqueueOutboxInTxn(
       txn,
@@ -1593,7 +2111,7 @@ class _IdbSupplierRepo implements SupplierRepository {
       'new_value': '${updated.payableBalance}',
       'timestamp': now.toIso8601String(),
       'related_entity_id': s.id,
-      'description': 'Supplier purchase â‚¹${rounded.toStringAsFixed(2)} from ${s.name}',
+      'description': 'Supplier purchase ₹${rounded.toStringAsFixed(2)} from ${s.name}',
     });
     await txn.completed;
     return stx;
@@ -1627,7 +2145,7 @@ class _IdbSupplierRepo implements SupplierRepository {
     final s = Supplier.fromMap(Map<String, dynamic>.from(raw as Map));
     if (MoneyMath.isGreater(rounded, s.payableBalance)) {
       txn.abort();
-      throw ArgumentError('Payment exceeds supplier payable balance â‚¹${s.payableBalance.toStringAsFixed(2)}.');
+      throw ArgumentError('Payment exceeds supplier payable balance ₹${s.payableBalance.toStringAsFixed(2)}.');
     }
     final updated = s.copyWith(
       totalPaid: MoneyMath.add(s.totalPaid, rounded),
@@ -1654,7 +2172,7 @@ class _IdbSupplierRepo implements SupplierRepository {
       'new_value': '${updated.payableBalance}',
       'timestamp': now.toIso8601String(),
       'related_entity_id': s.id,
-      'description': 'Paid â‚¹${rounded.toStringAsFixed(2)} to supplier ${s.name}',
+      'description': 'Paid ₹${rounded.toStringAsFixed(2)} to supplier ${s.name}',
     });
     await txn.completed;
     return stx;
