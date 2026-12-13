@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/sync_models.dart';
 import '../state/workspace_controller.dart';
@@ -35,9 +36,10 @@ class SyncCenterScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final lastSyncText = workspace.lastOutboxSyncedAt != null
         ? DateFormat.yMMMd().add_jm().format(workspace.lastOutboxSyncedAt!.toLocal())
-        : 'Not synced yet';
+        : strings.t('not_synced_yet');
     final isOnline = workspace.isNetworkAvailable && workspace.isServerAvailable;
     final hasError = workspace.outboxFailedCount > 0 ||
         workspace.syncProgressMessage.toLowerCase().contains('unavailable') ||
@@ -46,9 +48,9 @@ class SyncCenterScreen extends StatelessWidget {
     return ListView(
       padding: EdgeInsets.all(isDesktop ? 24 : 16),
       children: [
-        const SectionHeader(
-          title: 'Cloud Backup & Sync',
-          subtitle: 'Keep your shop records safely backed up across devices',
+        SectionHeader(
+          title: strings.t('sync_center_title'),
+          subtitle: strings.t('sync_center_sub'),
         ),
         const SizedBox(height: 14),
         Card(
@@ -77,10 +79,8 @@ class SyncCenterScreen extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           isOnline
-                              ? 'Connected & Ready to Backup'
-                              : (workspace.isNetworkAvailable
-                                  ? 'Working Offline (Saved on Device)'
-                                  : 'No Internet (Saved on Device)'),
+                              ? strings.t('connected_ready')
+                              : strings.t('offline_saved_msg'),
                           style: const TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w800,
@@ -90,12 +90,12 @@ class SyncCenterScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Last successful sync: $lastSyncText',
+                      strings.tf('last_synced', {'time': lastSyncText}),
                       style: const TextStyle(color: VyaPoraTheme.textMuted),
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'Progress: ${workspace.syncProgressMessage}',
+                      workspace.syncProgressMessage,
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w600,
@@ -118,7 +118,11 @@ class SyncCenterScreen extends StatelessWidget {
                           ),
                         )
                       : const Icon(Icons.sync_rounded),
-                  label: Text(workspace.isSyncing ? 'Syncing...' : 'Sync Now'),
+                  label: Text(
+                    workspace.isSyncing
+                        ? strings.t('syncing_dots')
+                        : strings.t('sync_now'),
+                  ),
                 ),
               ],
             ),
@@ -130,22 +134,22 @@ class SyncCenterScreen extends StatelessWidget {
           runSpacing: 10,
           children: [
             _SyncCounterChip(
-              label: 'Waiting to Sync',
+              label: strings.t('waiting_to_sync'),
               count: workspace.outboxPendingCount,
               color: VyaPoraTheme.warningAmber,
             ),
             _SyncCounterChip(
-              label: 'Backed Up',
+              label: strings.t('synced'),
               count: workspace.outboxSyncedCount,
               color: VyaPoraTheme.accentTeal,
             ),
             _SyncCounterChip(
-              label: 'Needs Retry',
+              label: strings.t('offline'),
               count: workspace.outboxFailedCount,
               color: VyaPoraTheme.dangerRed,
             ),
             _SyncCounterChip(
-              label: 'Needs Choice',
+              label: strings.tf('conflicts_count', {'count': '${workspace.unresolvedConflictCount}'}),
               count: workspace.unresolvedConflictCount,
               color: VyaPoraTheme.primaryNavy,
             ),
@@ -154,15 +158,15 @@ class SyncCenterScreen extends StatelessWidget {
         if (workspace.isAdvancedMode) ...[
           const SizedBox(height: 18),
           SectionHeader(
-            title: 'Recent Sync Entries (${workspace.outboxOperations.length})',
-            subtitle: 'Saved safely on this device even if you restart or lose internet',
+            title: strings.tf('recent_sync_entries', {'count': '${workspace.outboxOperations.length}'}),
+            subtitle: strings.t('recent_sync_sub'),
           ),
           const SizedBox(height: 8),
           if (workspace.outboxOperations.isEmpty)
-          const Card(
+          Card(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No operations queued yet.'),
+              padding: const EdgeInsets.all(16),
+              child: Text(strings.t('no_ops_queued')),
             ),
           )
         else
@@ -209,15 +213,15 @@ class SyncCenterScreen extends StatelessWidget {
         if (workspace.isAdvancedMode || workspace.entityConflicts.isNotEmpty) ...[
           const SizedBox(height: 18),
           SectionHeader(
-            title: 'Unresolved Conflicts (${workspace.unresolvedConflictCount})',
-            subtitle: 'Preserved local & server versions requiring review',
+            title: strings.tf('unresolved_conflicts', {'count': '${workspace.unresolvedConflictCount}'}),
+            subtitle: strings.t('unresolved_conflicts_sub'),
           ),
           const SizedBox(height: 8),
           if (workspace.entityConflicts.isEmpty)
-          const Card(
+          Card(
             child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No unresolved conflicts detected.'),
+              padding: const EdgeInsets.all(16),
+              child: Text(strings.t('no_conflicts')),
             ),
           )
         else

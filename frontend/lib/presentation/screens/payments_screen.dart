@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/merchant_transaction.dart';
 import '../state/workspace_controller.dart';
@@ -67,12 +68,16 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
     );
     final amount = double.parse(_amountCtrl.text.trim());
 
+    final strings = AppStrings.of(context);
     final confirmed = await confirmActionDialog(
       context,
-      title: 'Confirm Payment Collection',
-      message:
-          'Record ₹${amount.toStringAsFixed(2)} received from ${customer.name} via ${_method.toUpperCase()}?',
-      confirmLabel: 'Record Payment',
+      title: strings.t('confirm_payment_title'),
+      message: strings.tf('confirm_payment_msg', {
+        'amount': '₹${amount.toStringAsFixed(2)}',
+        'name': customer.name,
+        'method': _method.toUpperCase(),
+      }),
+      confirmLabel: strings.t('record_payment'),
     );
     if (!confirmed || !mounted) return;
 
@@ -93,7 +98,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
         _notesCtrl.clear();
       });
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Payment saved to local database.')),
+        SnackBar(content: Text(strings.t('payment_saved'))),
       );
     } catch (e) {
       if (!mounted) return;
@@ -106,6 +111,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final customers = widget.workspace.customers;
     final payments = widget.workspace.allTransactions
@@ -139,19 +145,19 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(
-                title: 'Collect Money',
-                subtitle: 'Record cash or UPI received from a customer',
+              SectionHeader(
+                title: strings.t('payments_title'),
+                subtitle: strings.t('payments_sub'),
               ),
               const SizedBox(height: 14),
               if (customers.isEmpty) ...[
-                const Text('Add a customer first before collecting payments.'),
+                Text(strings.t('no_customers_payment_hint')),
                 if (widget.onGoToCustomers != null) ...[
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: widget.onGoToCustomers,
                     icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                    label: const Text('Add Customer'),
+                    label: Text(strings.t('add_customer')),
                   ),
                 ],
               ] else ...[
@@ -159,13 +165,13 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   key: ValueKey('payment_customer_$resolvedCustomerId'),
                   initialValue: resolvedCustomerId,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'Select Customer'),
+                  decoration: InputDecoration(labelText: strings.t('select_customer')),
                   items: customers
                       .map(
                         (c) => DropdownMenuItem(
                           value: c.id,
                           child: Text(
-                            '${c.name} (To Collect: ${currency.format(c.outstandingBalance)})',
+                            '${c.name} (${currency.format(c.outstandingBalance)})',
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
@@ -173,7 +179,7 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       .toList(),
                   validator: (v) =>
                       (v == null || !customers.any((c) => c.id == v))
-                          ? 'Select a valid customer'
+                          ? strings.t('select_valid_customer')
                           : null,
                   onChanged: (v) => setState(() => _selectedCustomerId = v),
                 ),
@@ -184,9 +190,14 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                     decoration: BoxDecoration(
                       color: selectedCustomer.outstandingBalance > 0
-                          ? VyaPoraTheme.warningAmber.withValues(alpha: 0.1)
-                          : VyaPoraTheme.accentTeal.withValues(alpha: 0.1),
+                          ? Theme.of(context).colorScheme.tertiaryContainer
+                          : Theme.of(context).colorScheme.secondaryContainer,
                       borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: selectedCustomer.outstandingBalance > 0
+                            ? VyaPoraTheme.warningAmber.withValues(alpha: 0.35)
+                            : VyaPoraTheme.secondaryTeal.withValues(alpha: 0.35),
+                      ),
                     ),
                     child: Wrap(
                       spacing: 8,
@@ -196,20 +207,26 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                       children: [
                         Text(
                           selectedCustomer.outstandingBalance > 0
-                              ? 'Balance to Collect: ${currency.format(selectedCustomer.outstandingBalance)}'
-                              : 'No pending balance for ${selectedCustomer.name}',
+                              ? strings.tf('balance_to_collect', {
+                                  'amount': currency.format(selectedCustomer.outstandingBalance),
+                                })
+                              : strings.tf('no_pending_balance_for', {
+                                  'name': selectedCustomer.name,
+                                }),
                           style: TextStyle(
                             fontWeight: FontWeight.w700,
                             fontSize: 13,
                             color: selectedCustomer.outstandingBalance > 0
-                                ? VyaPoraTheme.warningAmber
-                                : VyaPoraTheme.accentTeal,
+                                ? Theme.of(context).colorScheme.onTertiaryContainer
+                                : Theme.of(context).colorScheme.onSecondaryContainer,
                           ),
                         ),
                         if (selectedCustomer.outstandingBalance > 0)
                           ActionChip(
                             label: Text(
-                              'Fill Full ${currency.format(selectedCustomer.outstandingBalance)}',
+                              strings.tf('fill_full', {
+                                'amount': currency.format(selectedCustomer.outstandingBalance),
+                              }),
                             ),
                             onPressed: () {
                               _amountCtrl.text = selectedCustomer.outstandingBalance
@@ -225,13 +242,15 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                   controller: _amountCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Amount Received (INR) *',
+                  decoration: InputDecoration(
+                    labelText: strings.t('amount_received_inr'),
                     prefixText: '₹ ',
                   ),
                   validator: (v) {
                     final val = double.tryParse((v ?? '').trim());
-                    if (val == null || val <= 0) return 'Enter amount > 0';
+                    if (val == null || val <= 0) {
+                      return strings.t('enter_amount_gt_zero');
+                    }
                     return null;
                   },
                 ),
@@ -239,23 +258,26 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 DropdownButtonFormField<String>(
                   initialValue: _method,
                   isExpanded: true,
-                  decoration: const InputDecoration(labelText: 'How was it Paid?'),
-                  items: const [
+                  decoration: InputDecoration(labelText: strings.t('how_paid')),
+                  items: [
                     DropdownMenuItem(
                       value: 'upi',
                       child: Text(
-                        'UPI (GPay / PhonePe / Paytm)',
+                        strings.t('upi_label'),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     DropdownMenuItem(
                       value: 'cash',
-                      child: Text('Cash', overflow: TextOverflow.ellipsis),
+                      child: Text(
+                        strings.t('cash_label'),
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ),
                     DropdownMenuItem(
                       value: 'other',
                       child: Text(
-                        'Bank / Other',
+                        strings.t('bank_other_label'),
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -267,16 +289,23 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: _notesCtrl,
-                  decoration: const InputDecoration(labelText: 'Note (optional)'),
+                  decoration: InputDecoration(labelText: strings.t('note_optional')),
                 ),
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
                   child: FilledButton.icon(
                     onPressed: _saving ? null : _recordPayment,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: VyaPoraTheme.secondaryTeal,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size.fromHeight(50),
+                    ),
                     icon: const Icon(Icons.payments_outlined),
                     label: Text(
-                      _saving ? 'Saving...' : 'Save Payment Received',
+                      _saving
+                          ? strings.t('saving')
+                          : strings.t('save_payment_received'),
                       style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                     ),
                   ),
@@ -295,14 +324,14 @@ class _PaymentsScreenState extends State<PaymentsScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SectionHeader(
-              title: 'Payment History',
-              subtitle: '${payments.length} collection entries',
+              title: strings.t('recent_payments_received'),
+              subtitle: '${payments.length}',
             ),
             const SizedBox(height: 10),
             if (payments.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Center(child: Text('No payments recorded yet.')),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: Text(strings.t('no_payments_recorded'))),
               )
             else
               ...payments.map(

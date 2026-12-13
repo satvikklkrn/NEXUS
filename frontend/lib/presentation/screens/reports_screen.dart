@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../../domain/services/report_export_service.dart';
@@ -302,6 +303,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final daily = _dailyReport;
     final monthly = _monthlyReport;
@@ -315,8 +317,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Reports, Analytics & Reminders',
-            subtitle: 'Offline-ready business intelligence, exports & customer reminders',
+            title: strings.t('reports_title'),
+            subtitle: strings.t('reports_sub'),
             trailing: Wrap(
               spacing: 8,
               runSpacing: 8,

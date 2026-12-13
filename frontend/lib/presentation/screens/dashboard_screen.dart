@@ -53,18 +53,20 @@ class DashboardScreen extends StatelessWidget {
         title: strings.t('todays_sales'),
         value: currency.format(workspace.todaysSales),
         subtitle: isSimple
-            ? 'Sales today'
-            : 'Total sales: ${currency.format(workspace.totalSales)}',
+            ? strings.t('sales_today')
+            : strings.tf('total_sales_prefix', {
+                'amount': currency.format(workspace.totalSales),
+              }),
         icon: Icons.trending_up_rounded,
         accentColor: VyaPoraTheme.accentTeal,
         onTap: onOpenHistory,
       ),
       MetricKpiCard(
-        title: isSimple ? 'You Will Get' : strings.t('money_to_collect'),
+        title: isSimple ? strings.t('you_will_get') : strings.t('money_to_collect'),
         value: currency.format(workspace.totalOutstandingCredit),
         subtitle: dueCustomersCount == 0
-            ? 'All customer accounts clear'
-            : '$dueCustomersCount customer${dueCustomersCount == 1 ? '' : 's'} to pay',
+            ? strings.t('all_accounts_clear')
+            : strings.tf('customers_to_pay', {'count': '$dueCustomersCount'}),
         icon: Icons.account_balance_wallet_outlined,
         accentColor: VyaPoraTheme.warningAmber,
         onTap: onOpenCustomers,
@@ -73,7 +75,7 @@ class DashboardScreen extends StatelessWidget {
         MetricKpiCard(
           title: strings.t('money_received'),
           value: currency.format(workspace.totalPaymentsCollected),
-          subtitle: 'Cash & UPI received',
+          subtitle: strings.t('cash_upi_received'),
           icon: Icons.payments_outlined,
           accentColor: VyaPoraTheme.primaryNavy,
           onTap: onCollectPayment,
@@ -83,7 +85,7 @@ class DashboardScreen extends StatelessWidget {
           value: '${workspace.products.length}',
           subtitle: lowStock.isEmpty
               ? strings.t('all_stock_ok')
-              : '${lowStock.length} item${lowStock.length == 1 ? '' : 's'} running low',
+              : strings.tf('items_running_low', {'count': '${lowStock.length}'}),
           icon: Icons.inventory_2_outlined,
           accentColor: lowStock.isEmpty
               ? VyaPoraTheme.successGreen
@@ -96,36 +98,48 @@ class DashboardScreen extends StatelessWidget {
     final quickActions = [
       _QuickActionTile(
         icon: Icons.point_of_sale_rounded,
-        label: isSimple ? 'New Bill' : strings.t('create_bill'),
-        subtitle: isSimple ? 'Make a bill' : 'Cash, UPI or Credit bill',
+        label: isSimple ? strings.t('new_bill') : strings.t('create_bill'),
+        subtitle: isSimple
+            ? strings.t('make_a_bill')
+            : strings.t('cash_upi_credit_bill'),
         backgroundColor: VyaPoraTheme.primaryNavy,
         foregroundColor: Colors.white,
         onTap: onNewSale,
       ),
       _QuickActionTile(
         icon: Icons.currency_rupee_rounded,
-        label: isSimple ? 'Collect Money' : strings.t('collect_payment'),
-        subtitle: isSimple ? 'Receive payment' : 'Record money received',
-        backgroundColor: VyaPoraTheme.accentTeal,
+        label: isSimple ? strings.t('collect_money') : strings.t('collect_payment'),
+        subtitle: isSimple
+            ? strings.t('receive_payment')
+            : strings.t('record_money_received'),
+        backgroundColor: VyaPoraTheme.secondaryTeal,
         foregroundColor: Colors.white,
         onTap: onCollectPayment,
       ),
       _QuickActionTile(
         icon: Icons.person_add_alt_1_rounded,
         label: strings.t('add_customer'),
-        subtitle: isSimple ? 'Add buyer' : 'Start a customer khata',
+        subtitle: isSimple
+            ? strings.t('add_buyer')
+            : strings.t('start_customer_khata'),
         backgroundColor: Theme.of(context).cardTheme.color ?? Colors.white,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
-        borderColor: VyaPoraTheme.borderGrey,
+        iconBgColor: Theme.of(context).colorScheme.surfaceContainerLow,
+        iconFgColor: Theme.of(context).colorScheme.onSurface,
+        borderColor: Theme.of(context).colorScheme.outlineVariant,
         onTap: onAddCustomer,
       ),
       _QuickActionTile(
-        icon: Icons.add_box_outlined,
-        label: isSimple ? 'My Stock' : strings.t('add_item'),
-        subtitle: isSimple ? 'Add or check items' : 'Add product & stock',
+        icon: Icons.inventory_2_outlined,
+        label: isSimple ? strings.t('my_stock') : strings.t('add_item'),
+        subtitle: isSimple
+            ? strings.t('add_or_check_items')
+            : strings.t('add_product_stock'),
         backgroundColor: Theme.of(context).cardTheme.color ?? Colors.white,
         foregroundColor: Theme.of(context).colorScheme.onSurface,
-        borderColor: VyaPoraTheme.borderGrey,
+        iconBgColor: Theme.of(context).colorScheme.secondaryContainer,
+        iconFgColor: Theme.of(context).colorScheme.onSecondaryContainer,
+        borderColor: Theme.of(context).colorScheme.outlineVariant,
         onTap: onAddProduct,
       ),
     ];
@@ -135,7 +149,40 @@ class DashboardScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (!isSimple) ...[
+          if (isSimple) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        workspace.settings.businessName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.3,
+                          color: Theme.of(context).colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${DateFormat('EEE, d MMM').format(DateTime.now())} · ${strings.t('simple_mode')}',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ] else ...[
             // Store greeting & detailed sync status strip (Advanced Mode)
             Card(
               child: Padding(
@@ -206,14 +253,14 @@ class DashboardScreen extends StatelessWidget {
             builder: (context, constraints) {
               final cols = constraints.maxWidth >= 900 ? 4 : 2;
               final ratio = constraints.maxWidth >= 900
-                  ? 2.4
-                  : (constraints.maxWidth >= 440 ? 2.0 : 1.65);
+                  ? 1.45
+                  : (constraints.maxWidth >= 440 ? 1.55 : 1.15);
               return GridView.count(
                 crossAxisCount: cols,
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 10,
-                crossAxisSpacing: 10,
+                mainAxisSpacing: 12,
+                crossAxisSpacing: 12,
                 childAspectRatio: ratio,
                 children: quickActions,
               );
@@ -248,7 +295,7 @@ class DashboardScreen extends StatelessWidget {
           // Low-stock alert banner if any
           if (lowStock.isNotEmpty && workspace.settings.lowStockAlertsEnabled) ...[
             Card(
-              color: const Color(0xFFFFFBEB),
+              color: Theme.of(context).colorScheme.tertiaryContainer,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
                 side: BorderSide(
@@ -259,24 +306,39 @@ class DashboardScreen extends StatelessWidget {
                 padding: const EdgeInsets.all(14),
                 child: Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.warning_amber_rounded,
-                      color: VyaPoraTheme.warningAmber,
+                      color: Theme.of(context).colorScheme.onTertiaryContainer,
                     ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Running Low on Stock: ${lowStock.map((p) => '${p.name} (${p.stockQty} ${p.unit})').join(', ')}',
-                        style: const TextStyle(
+                        strings.tf('running_low_stock', {
+                          'items': lowStock
+                              .map((p) => '${p.name} (${p.stockQty} ${p.unit})')
+                              .join(', '),
+                        }),
+                        style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: VyaPoraTheme.textPrimary,
+                          color:
+                              Theme.of(context).colorScheme.onTertiaryContainer,
                         ),
                       ),
                     ),
-                    TextButton(
+                    OutlinedButton(
                       onPressed: onOpenInventory,
-                      child: const Text('Add Stock'),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor:
+                            Theme.of(context).colorScheme.surfaceContainerLowest,
+                        foregroundColor:
+                            Theme.of(context).colorScheme.onTertiaryContainer,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 8,
+                        ),
+                      ),
+                      child: Text(strings.t('add_stock')),
                     ),
                   ],
                 ),
@@ -333,7 +395,7 @@ class DashboardScreen extends StatelessWidget {
               child: OutlinedButton.icon(
                 onPressed: onOpenHistory,
                 icon: const Icon(Icons.receipt_long_outlined, size: 18),
-                label: const Text('See Past Bills & Payments'),
+                label: Text(strings.t('see_past_bills')),
               ),
             )
           else
@@ -344,19 +406,19 @@ class DashboardScreen extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   SectionHeader(
-                    title: 'Recent Activity',
-                    subtitle: 'Latest locally saved transactions',
+                    title: strings.t('recent_activity'),
+                    subtitle: strings.t('recent_activity_sub'),
                     trailing: TextButton(
                       onPressed: onOpenHistory,
-                      child: const Text('View All'),
+                      child: Text(strings.t('view_all')),
                     ),
                   ),
                   const SizedBox(height: 10),
                   if (recentTxs.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 20),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 20),
                       child: Center(
-                        child: Text('No recent activity recorded yet.'),
+                        child: Text(strings.t('no_recent_activity')),
                       ),
                     )
                   else if (isDesktop)
@@ -548,6 +610,8 @@ class _QuickActionTile extends StatelessWidget {
     required this.foregroundColor,
     required this.onTap,
     this.borderColor,
+    this.iconBgColor,
+    this.iconFgColor,
   });
 
   final IconData icon;
@@ -556,10 +620,14 @@ class _QuickActionTile extends StatelessWidget {
   final Color backgroundColor;
   final Color foregroundColor;
   final Color? borderColor;
+  final Color? iconBgColor;
+  final Color? iconFgColor;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final resolvedIconBg = iconBgColor ?? foregroundColor.withValues(alpha: 0.14);
+    final resolvedIconFg = iconFgColor ?? foregroundColor;
     return Material(
       color: backgroundColor,
       borderRadius: BorderRadius.circular(14),
@@ -572,44 +640,44 @@ class _QuickActionTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             border: borderColor != null ? Border.all(color: borderColor!) : null,
           ),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Container(
-                padding: const EdgeInsets.all(9),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: foregroundColor.withValues(alpha: 0.14),
+                  color: resolvedIconBg,
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: Icon(icon, size: 22, color: foregroundColor),
+                child: Icon(icon, size: 24, color: resolvedIconFg),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w800,
-                        color: foregroundColor,
-                      ),
+              const SizedBox(height: 10),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: foregroundColor,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: foregroundColor.withValues(alpha: 0.78),
-                      ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: foregroundColor.withValues(alpha: 0.78),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ],
           ),

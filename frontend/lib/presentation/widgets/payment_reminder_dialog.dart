@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../../domain/services/reminder_service.dart';
@@ -72,8 +73,9 @@ class _PaymentReminderDialogState extends State<PaymentReminderDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return AlertDialog(
-      title: Text('Payment Reminder • ${widget.customer.name}'),
+      title: Text('${strings.t('reminder_title')} • ${widget.customer.name}'),
       content: SizedBox(
         width: 480,
         child: SingleChildScrollView(
@@ -82,7 +84,9 @@ class _PaymentReminderDialogState extends State<PaymentReminderDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'Pending Balance: ₹${widget.customer.outstandingBalance.toStringAsFixed(2)}',
+                strings.tf('balance_to_collect', {
+                  'amount': '₹${widget.customer.outstandingBalance.toStringAsFixed(2)}',
+                }),
                 style: const TextStyle(
                   fontWeight: FontWeight.w700,
                   color: VyaPoraTheme.warningAmber,
@@ -125,9 +129,9 @@ class _PaymentReminderDialogState extends State<PaymentReminderDialog> {
                 ),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Note: Drafts are never sent automatically and do not record a payment.',
-                style: TextStyle(fontSize: 11.5, color: VyaPoraTheme.textMuted),
+              Text(
+                strings.t('reminder_notice'),
+                style: const TextStyle(fontSize: 11.5, color: VyaPoraTheme.textMuted),
               ),
             ],
           ),
@@ -136,17 +140,17 @@ class _PaymentReminderDialogState extends State<PaymentReminderDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(strings.t('close')),
         ),
         OutlinedButton.icon(
           onPressed: _copyMessage,
           icon: const Icon(Icons.copy_rounded, size: 17),
-          label: const Text('Copy'),
+          label: Text(strings.t('copy_message')),
         ),
         FilledButton.icon(
           onPressed: _shareMessage,
           icon: const Icon(Icons.share_rounded, size: 17),
-          label: const Text('Share'),
+          label: Text(strings.t('share')),
         ),
       ],
     );

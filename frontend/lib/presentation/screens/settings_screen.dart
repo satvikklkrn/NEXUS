@@ -55,6 +55,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _savePreferences() async {
+    final strings = AppStrings.of(context);
     if (!_formKey.currentState!.validate()) return;
     await widget.workspace.updateSettings(
       widget.workspace.settings.copyWith(
@@ -66,7 +67,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Preferences saved to local database.')),
+      SnackBar(content: Text(strings.t('prefs_saved'))),
     );
   }
 
@@ -136,7 +137,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         SectionHeader(
           title: strings.t('settings'),
-          subtitle: 'Interface mode, language, mobile number, theme & preferences',
+          subtitle: strings.t('settings_sub'),
         ),
         const SizedBox(height: 14),
 
@@ -147,14 +148,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Interface Mode',
-                  style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                Text(
+                  strings.t('interface_mode'),
+                  style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Choose Simple Mode for easy everyday billing and khata, or Advanced Mode for full analytics and sync details.',
-                  style: TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
+                Text(
+                  strings.t('interface_mode_sub'),
+                  style: const TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
                 ),
                 const SizedBox(height: 12),
                 RadioListTile<bool>(
@@ -162,13 +163,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   groupValue: s.isAdvancedMode,
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  title: const Text(
-                    'Simple Mode (Recommended)',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  title: Text(
+                    strings.t('simple_mode_rec'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: const Text(
-                    'Big clear buttons, simple everyday words, and less clutter.',
-                  ),
+                  subtitle: Text(strings.t('simple_mode_desc')),
                   onChanged: (_) => widget.workspace.setAdvancedMode(false),
                 ),
                 RadioListTile<bool>(
@@ -176,13 +175,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   groupValue: s.isAdvancedMode,
                   contentPadding: EdgeInsets.zero,
                   dense: true,
-                  title: const Text(
-                    'Advanced Mode',
-                    style: TextStyle(fontWeight: FontWeight.w700),
+                  title: Text(
+                    strings.t('advanced_mode'),
+                    style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                  subtitle: const Text(
-                    'Shows detailed charts, inventory costs, sync diagnostics & thresholds.',
-                  ),
+                  subtitle: Text(strings.t('advanced_mode_desc')),
                   onChanged: (_) => widget.workspace.setAdvancedMode(true),
                 ),
               ],
@@ -203,9 +200,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
-                const Text(
-                  'Persists across restarts. Customer-entered records are never altered.',
-                  style: TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
+                Text(
+                  strings.t('language_sub'),
+                  style: const TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
                 ),
                 const SizedBox(height: 10),
                 Wrap(
@@ -242,16 +239,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Current Mobile: ${s.phone.isEmpty ? 'Not set' : s.phone} '
-                  '(${s.phoneVerified ? 'Verified' : 'Unverified'})',
+                  strings.tf('current_mobile', {
+                    'phone': s.phone.isEmpty ? strings.t('not_set') : s.phone,
+                    'status': s.phoneVerified
+                        ? strings.t('verified')
+                        : strings.t('unverified'),
+                  }),
                   style: const TextStyle(fontSize: 13, color: VyaPoraTheme.textMuted),
                 ),
                 const SizedBox(height: 12),
                 TextField(
                   controller: _newPhoneCtrl,
                   keyboardType: TextInputType.phone,
-                  decoration: const InputDecoration(
-                    labelText: 'New Mobile Number',
+                  decoration: InputDecoration(
+                    labelText: strings.t('new_mobile_label'),
                     hintText: '+91 98765 43210',
                   ),
                 ),
@@ -261,18 +262,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     controller: _otpCtrl,
                     keyboardType: TextInputType.number,
                     decoration: const InputDecoration(
-                      labelText: 'Enter 6-digit Verification Code',
+                      labelText: '6-digit code',
                     ),
                   ),
                   const SizedBox(height: 10),
                   FilledButton(
                     onPressed: _verifyAndSavePhone,
-                    child: const Text('Verify & Save Updated Number'),
+                    child: Text(strings.t('verify_save_number')),
                   ),
                 ] else
                   OutlinedButton(
                     onPressed: _sendVerificationCode,
-                    child: const Text('Verify New Number'),
+                    child: Text(strings.t('verify_new_number')),
                   ),
               ],
             ),
@@ -327,9 +328,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Inventory, Collection & Sync Preferences',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                  Text(
+                    strings.t('store_sync_prefs'),
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
                   if (s.isAdvancedMode) ...[
                     const SizedBox(height: 12),
@@ -339,12 +340,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: TextFormField(
                             controller: _thresholdCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Default Low-Stock Threshold',
+                            decoration: InputDecoration(
+                              labelText: strings.t('default_low_stock'),
                             ),
                             validator: (v) {
                               final n = int.tryParse((v ?? '').trim());
-                              if (n == null || n < 0) return 'Enter >= 0';
+                              if (n == null || n < 0) return '>= 0';
                               return null;
                             },
                           ),
@@ -354,12 +355,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           child: TextFormField(
                             controller: _overdueDaysCtrl,
                             keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Defaulter Overdue Days',
+                            decoration: InputDecoration(
+                              labelText: strings.t('defaulter_days'),
                             ),
                             validator: (v) {
                               final n = int.tryParse((v ?? '').trim());
-                              if (n == null || n < 1) return 'Enter >= 1';
+                              if (n == null || n < 1) return '>= 1';
                             return null;
                           },
                         ),
@@ -370,13 +371,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const SizedBox(height: 8),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Low-Stock Dashboard Alerts'),
+                    title: Text(strings.t('low_stock_alerts_label')),
                     value: _lowStockAlerts,
                     onChanged: (v) => setState(() => _lowStockAlerts = v),
                   ),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Auto-Sync on Reconnect'),
+                    title: Text(strings.t('auto_sync_label')),
                     value: _autoSync,
                     onChanged: (v) => setState(() => _autoSync = v),
                   ),
@@ -415,22 +416,22 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   label: const Text('Replay Onboarding Tour'),
                 ),
                 const Divider(height: 24),
-                const Text(
-                  'Hackathon Demo Mode (Isolated Store)',
-                  style: TextStyle(fontWeight: FontWeight.w700),
+                Text(
+                  strings.t('demo_mode_title'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 6),
                 if (widget.workspace.isDemoMode)
                   FilledButton.icon(
                     onPressed: widget.workspace.exitDemoMode,
                     icon: const Icon(Icons.exit_to_app_rounded, size: 18),
-                    label: const Text('Exit Demo Mode (Return to Real Store)'),
+                    label: Text(strings.t('exit_demo_store')),
                   )
                 else
                   OutlinedButton.icon(
                     onPressed: widget.workspace.enterDemoMode,
                     icon: const Icon(Icons.science_outlined, size: 18),
-                    label: const Text('Load Isolated Demo Store'),
+                    label: Text(strings.t('load_demo_store')),
                   ),
               ],
             ),

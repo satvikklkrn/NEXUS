@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../../domain/services/billing_service.dart';
@@ -162,6 +163,7 @@ class _BillingScreenState extends State<BillingScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final customers = widget.workspace.customers;
     final products = widget.workspace.products;
@@ -206,23 +208,23 @@ class _BillingScreenState extends State<BillingScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SectionHeader(
-              title: '1. Choose Items for Bill',
-              subtitle: 'Search and tap + to add quantities',
+            SectionHeader(
+              title: strings.t('choose_items_bill'),
+              subtitle: strings.t('search_tap_plus'),
             ),
             const SizedBox(height: 12),
             TextField(
-              decoration: const InputDecoration(
-                hintText: 'Search item by name or category...',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: strings.t('search_item_name_cat'),
+                prefixIcon: const Icon(Icons.search),
               ),
               onChanged: (v) => setState(() => _productQuery = v),
             ),
             const SizedBox(height: 12),
             if (filteredProducts.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 16),
-                child: Center(child: Text('No items match your search.')),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Center(child: Text(strings.t('no_items_match'))),
               )
             else
               ...filteredProducts.map((p) {
@@ -311,19 +313,19 @@ class _BillingScreenState extends State<BillingScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SectionHeader(title: '2. Customer & Payment'),
+              SectionHeader(title: strings.t('customer_payment_step')),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: ValueKey('billing_customer_$resolvedCustomerId'),
                 initialValue: resolvedCustomerId,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'Select Customer'),
+                decoration: InputDecoration(labelText: strings.t('select_customer')),
                 items: customers
                     .map(
                       (c) => DropdownMenuItem(
                         value: c.id,
                         child: Text(
-                          '${c.name} (Due: ${currency.format(c.outstandingBalance)})',
+                          '${c.name} (${currency.format(c.outstandingBalance)})',
                           overflow: TextOverflow.ellipsis,
                         ),
                       ),
@@ -331,7 +333,7 @@ class _BillingScreenState extends State<BillingScreen> {
                     .toList(),
                 validator: (v) =>
                     (v == null || !customers.any((c) => c.id == v))
-                        ? 'Select a valid customer'
+                        ? strings.t('select_valid_customer')
                         : null,
                 onChanged: (v) => setState(() => _selectedCustomerId = v),
               ),
@@ -339,12 +341,12 @@ class _BillingScreenState extends State<BillingScreen> {
               DropdownButtonFormField<String>(
                 initialValue: _paymentMode,
                 isExpanded: true,
-                decoration: const InputDecoration(labelText: 'How is Customer Paying?'),
-                items: const [
-                  DropdownMenuItem(value: 'cash', child: Text('Paid in Cash (Full)')),
-                  DropdownMenuItem(value: 'upi', child: Text('Paid via UPI (Full)')),
-                  DropdownMenuItem(value: 'credit', child: Text('Add to Customer Khata (Credit)')),
-                  DropdownMenuItem(value: 'partial', child: Text('Part Cash/UPI + Rest on Khata')),
+                decoration: InputDecoration(labelText: strings.t('how_paying')),
+                items: [
+                  DropdownMenuItem(value: 'cash', child: Text(strings.t('paid_cash_full'))),
+                  DropdownMenuItem(value: 'upi', child: Text(strings.t('paid_upi_full'))),
+                  DropdownMenuItem(value: 'credit', child: Text(strings.t('add_khata_credit'))),
+                  DropdownMenuItem(value: 'partial', child: Text(strings.t('part_cash_khata'))),
                 ],
                 onChanged: (v) {
                   if (v != null) setState(() => _paymentMode = v);
@@ -356,15 +358,15 @@ class _BillingScreenState extends State<BillingScreen> {
                   controller: _paidCtrl,
                   keyboardType:
                       const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Amount Paid Now (INR)',
+                  decoration: InputDecoration(
+                    labelText: strings.t('amount_paid_now'),
                     prefixText: '₹ ',
                   ),
                   onChanged: (_) => setState(() {}),
                   validator: (v) {
                     final parsed = double.tryParse((v ?? '').trim());
                     if (parsed == null || parsed <= 0 || parsed >= _subtotal) {
-                      return 'Enter partial amount between ₹1 and ₹${_subtotal.toStringAsFixed(0)}';
+                      return strings.t('enter_valid_amount');
                     }
                     return null;
                   },
@@ -373,19 +375,19 @@ class _BillingScreenState extends State<BillingScreen> {
               const SizedBox(height: 12),
               TextFormField(
                 controller: _notesCtrl,
-                decoration: const InputDecoration(labelText: 'Bill Notes (optional)'),
+                decoration: InputDecoration(labelText: strings.t('note_optional')),
               ),
               const Divider(height: 28),
-              _SummaryRow('Items', '${_lineItems.length}'),
+              _SummaryRow(strings.t('items_label'), '${_lineItems.length}'),
               const SizedBox(height: 6),
-              _SummaryRow('Subtotal', currency.format(_subtotal)),
+              _SummaryRow(strings.t('subtotal_label'), currency.format(_subtotal)),
               const SizedBox(height: 6),
-              _SummaryRow('Total Bill', currency.format(_subtotal), bold: true),
+              _SummaryRow(strings.t('total_bill'), currency.format(_subtotal), bold: true),
               const SizedBox(height: 6),
-              _SummaryRow('Paid Now', currency.format(_paidAmount)),
+              _SummaryRow(strings.t('paid_now'), currency.format(_paidAmount)),
               const SizedBox(height: 6),
               _SummaryRow(
-                'Remaining Balance',
+                strings.t('remaining_due'),
                 currency.format(_remainingBalance),
                 highlight: _remainingBalance > 0,
               ),
@@ -396,7 +398,9 @@ class _BillingScreenState extends State<BillingScreen> {
                   onPressed: _submitting ? null : _submitBill,
                   icon: const Icon(Icons.check_circle_outline),
                   label: Text(
-                    _submitting ? 'Saving Bill...' : 'Save & Complete Bill',
+                    _submitting
+                        ? strings.t('saving_bill')
+                        : strings.t('save_complete_bill'),
                     style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
                 ),
@@ -461,8 +465,10 @@ class _BillingScreenState extends State<BillingScreen> {
                         ),
                         Text(
                           _remainingBalance > 0
-                              ? 'Khata Credit: ${currency.format(_remainingBalance)}'
-                              : 'Paid in full',
+                              ? strings.tf('khata_credit_amount', {
+                                  'amount': currency.format(_remainingBalance),
+                                })
+                              : strings.t('paid_in_full'),
                           style: const TextStyle(
                             fontSize: 12,
                             color: VyaPoraTheme.textMuted,
@@ -474,7 +480,11 @@ class _BillingScreenState extends State<BillingScreen> {
                   FilledButton.icon(
                     onPressed: _submitting ? null : _submitBill,
                     icon: const Icon(Icons.check_circle_outline, size: 18),
-                    label: Text(_submitting ? 'Saving...' : 'Complete Bill'),
+                    label: Text(
+                      _submitting
+                          ? strings.t('saving')
+                          : strings.t('complete_bill'),
+                    ),
                   ),
                 ],
               ),
@@ -511,7 +521,7 @@ class _SummaryRow extends StatelessWidget {
             style: TextStyle(
               color: bold
                   ? Theme.of(context).colorScheme.onSurface
-                  : VyaPoraTheme.textMuted,
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
               fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
@@ -526,6 +536,7 @@ class _SummaryRow extends StatelessWidget {
             style: TextStyle(
               fontSize: bold ? 17 : 14,
               fontWeight: bold || highlight ? FontWeight.w800 : FontWeight.w600,
+              fontFeatures: const [FontFeature.tabularFigures()],
               color: highlight
                   ? VyaPoraTheme.warningAmber
                   : Theme.of(context).colorScheme.onSurface,

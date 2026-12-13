@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
@@ -25,6 +26,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
   bool _lowStockOnly = false;
 
   Future<void> _openProductForm([Product? existing]) async {
+    final strings = AppStrings.of(context);
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final skuCtrl = TextEditingController(text: existing?.sku ?? '');
@@ -49,7 +51,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final saved = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(existing == null ? 'Add Product' : 'Edit Product'),
+        title: Text(
+          existing == null ? strings.t('add_item') : strings.t('edit_item'),
+        ),
         content: SizedBox(
           width: 440,
           child: Form(
@@ -60,9 +64,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 children: [
                   TextFormField(
                     controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Product Name *'),
+                    decoration: InputDecoration(labelText: strings.t('product_name_req')),
                     validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        (v == null || v.trim().isEmpty) ? strings.t('product_name_req') : null,
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -70,14 +74,14 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       Expanded(
                         child: TextFormField(
                           controller: skuCtrl,
-                          decoration: const InputDecoration(labelText: 'SKU'),
+                          decoration: InputDecoration(labelText: strings.t('sku_code')),
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: TextFormField(
                           controller: catCtrl,
-                          decoration: const InputDecoration(labelText: 'Category'),
+                          decoration: InputDecoration(labelText: strings.t('category')),
                         ),
                       ),
                     ],
@@ -90,8 +94,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           controller: priceCtrl,
                           keyboardType:
                               const TextInputType.numberWithOptions(decimal: true),
-                          decoration: const InputDecoration(
-                            labelText: 'Selling Price (INR) *',
+                          decoration: InputDecoration(
+                            labelText: strings.t('selling_price_req'),
                             prefixText: '₹ ',
                           ),
                           validator: (v) {
@@ -316,6 +320,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final filtered = widget.workspace.products.where((p) {
       if (_lowStockOnly && !p.isLowStock) return false;
@@ -332,13 +337,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Shop Stock & Items',
+            title: strings.t('inventory_title'),
             subtitle:
-                '${widget.workspace.products.length} items • ${widget.workspace.lowStockProducts.length} running low',
+                '${widget.workspace.products.length} • ${strings.tf('items_running_low', {'count': '${widget.workspace.lowStockProducts.length}'})}',
             trailing: FilledButton.icon(
               onPressed: () => _openProductForm(),
               icon: const Icon(Icons.add_box_outlined, size: 18),
-              label: const Text('Add Item'),
+              label: Text(strings.t('add_item')),
             ),
           ),
           const SizedBox(height: 14),
@@ -350,16 +355,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
               SizedBox(
                 width: widget.isDesktop ? 340 : double.infinity,
                 child: TextField(
-                  decoration: const InputDecoration(
-                    hintText: 'Search products by name, SKU, or category...',
-                    prefixIcon: Icon(Icons.search),
+                  decoration: InputDecoration(
+                    hintText: strings.t('search_products_hint'),
+                    prefixIcon: const Icon(Icons.search),
                   ),
                   onChanged: (v) => setState(() => _query = v),
                 ),
               ),
               FilterChip(
                 selected: _lowStockOnly,
-                label: const Text('Low-Stock Only'),
+                label: Text(strings.t('low_stock_only')),
                 onSelected: (v) => setState(() => _lowStockOnly = v),
               ),
             ],
@@ -369,9 +374,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
             child: filtered.isEmpty
                 ? EmptyStateCard(
                     icon: Icons.inventory_2_outlined,
-                    title: 'No matching products',
-                    message: 'Add a product or clear filters to view inventory.',
-                    actionLabel: 'Add Product',
+                    title: strings.t('no_products_found'),
+                    message: strings.t('inventory_sub'),
+                    actionLabel: strings.t('add_item'),
                     onAction: () => _openProductForm(),
                   )
                 : widget.isDesktop

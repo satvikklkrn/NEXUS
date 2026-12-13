@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
@@ -57,6 +58,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
   }
 
   Future<void> _openCustomerForm([Customer? existing]) async {
+    final strings = AppStrings.of(context);
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final phoneCtrl = TextEditingController(text: existing?.phone ?? '');
@@ -69,7 +71,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-        title: Text(existing == null ? 'Add Customer' : 'Edit Customer'),
+        title: Text(
+          existing == null
+              ? strings.t('add_customer')
+              : strings.t('edit_customer'),
+        ),
         content: SizedBox(
           width: 420,
           child: Form(
@@ -80,23 +86,27 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 children: [
                   TextFormField(
                     controller: nameCtrl,
-                    decoration: const InputDecoration(labelText: 'Customer Name *'),
+                    decoration: InputDecoration(
+                      labelText: strings.t('customer_name_req'),
+                    ),
                     validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                        (v == null || v.trim().isEmpty) ? strings.t('customer_name_req') : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: phoneCtrl,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone Number *'),
+                    decoration: InputDecoration(
+                      labelText: strings.t('mobile_number_req'),
+                    ),
                     validator: (v) => (v == null || v.trim().length < 7)
-                        ? 'Enter a valid phone number'
+                        ? strings.t('mobile_number_req')
                         : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: addressCtrl,
-                    decoration: const InputDecoration(labelText: 'Address (optional)'),
+                    decoration: InputDecoration(labelText: strings.t('address_opt')),
                   ),
                   if (existing == null) ...[
                     const SizedBox(height: 12),
@@ -283,6 +293,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final filtered = widget.workspace.customers.where((c) {
       final q = _query.trim().toLowerCase();
@@ -302,13 +313,13 @@ class _CustomersScreenState extends State<CustomersScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Customer Khata',
+            title: strings.t('customers_title'),
             subtitle:
-                '${widget.workspace.customers.length} customers • Total to collect ${currency.format(widget.workspace.totalOutstandingCredit)}',
+                '${widget.workspace.customers.length} • ${strings.t('you_will_get')}: ${currency.format(widget.workspace.totalOutstandingCredit)}',
             trailing: FilledButton.icon(
               onPressed: () => _openCustomerForm(),
               icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-              label: const Text('Add Customer'),
+              label: Text(strings.t('add_customer')),
             ),
           ),
           const SizedBox(height: 14),
@@ -425,8 +436,8 @@ class _CustomerList extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             side: BorderSide(
               color: isSelected
-                  ? VyaPoraTheme.primaryNavy
-                  : VyaPoraTheme.borderGrey,
+                  ? Theme.of(context).colorScheme.secondary
+                  : Theme.of(context).colorScheme.outlineVariant,
               width: isSelected ? 1.5 : 1,
             ),
           ),
@@ -561,6 +572,7 @@ class _CustomerProfilePanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final creditHistory = transactions
         .where(
@@ -655,9 +667,11 @@ class _CustomerProfilePanel extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: Theme.of(context).scaffoldBackgroundColor,
+            color: Theme.of(context).colorScheme.surfaceContainerLow,
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: VyaPoraTheme.borderGrey),
+            border: Border.all(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
           ),
           child: Wrap(
             spacing: 20,

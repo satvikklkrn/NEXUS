@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
@@ -46,18 +47,40 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   static DateTime _dateOnly(DateTime d) => DateTime(d.year, d.month, d.day);
 
-  String _computeStatus(Customer c, DateTime today, int overdueDays) {
-    if (c.outstandingBalance <= 0) return 'Paid';
-    if (c.dueDate == null) return 'To Collect';
+  String _tabLabel(AppStrings strings, CollectionTab tab) {
+    return switch (tab) {
+      CollectionTab.all => strings.t('tab_all'),
+      CollectionTab.dueToday => strings.t('tab_due_today'),
+      CollectionTab.pendingDue => strings.t('tab_pending_due'),
+      CollectionTab.upcomingDue => strings.t('tab_upcoming_due'),
+      CollectionTab.defaulters => strings.t('tab_defaulters'),
+    };
+  }
+
+  (String, Color) _computeStatus(
+    AppStrings strings,
+    Customer c,
+    DateTime today,
+    int overdueDays,
+  ) {
+    if (c.outstandingBalance <= 0) {
+      return (strings.t('settled'), VyaPoraTheme.accentTeal);
+    }
+    if (c.dueDate == null) {
+      return (strings.t('collect'), VyaPoraTheme.textMuted);
+    }
     final due = _dateOnly(c.dueDate!.toLocal());
     final diff = due.difference(today).inDays;
-    if (diff == 0) return 'Due Today';
-    if (diff < 0) {
-      if (diff.abs() >= overdueDays) return 'Long Overdue';
-      return 'Overdue';
+    if (diff == 0) {
+      return (strings.t('tab_due_today'), VyaPoraTheme.primaryNavy);
     }
-    if (diff <= 7) return 'Due Soon';
-    return 'Scheduled';
+    if (diff < 0) {
+      if (diff.abs() >= overdueDays) {
+        return (strings.t('tab_defaulters'), VyaPoraTheme.dangerRed);
+      }
+      return (strings.t('tab_pending_due'), VyaPoraTheme.warningAmber);
+    }
+    return (strings.t('tab_upcoming_due'), VyaPoraTheme.textMuted);
   }
 
   List<Customer> _filterCustomers(List<Customer> all, int overdueDays) {
@@ -109,6 +132,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
     final overdueDays = widget.workspace.settings.overdueDaysThreshold;
     final filtered = _filterCustomers(widget.workspace.customers, overdueDays);
@@ -120,16 +144,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           SectionHeader(
-            title: 'Payment Collection',
-            subtitle:
-                'See who owes you money and collect payments ($overdueDays+ days = Long Overdue)',
+            title: strings.t('collection_title'),
+            subtitle: strings.t('collection_sub'),
             trailing: FilledButton.icon(
               onPressed: widget.onQuickRecordPayment ??
                   (filtered.isNotEmpty
                       ? () => widget.onRecordPayment(filtered.first)
                       : null),
               icon: const Icon(Icons.payments_outlined, size: 18),
-              label: const Text('Collect Payment'),
+              label: Text(strings.t('collect_payment')),
             ),
           ),
           const SizedBox(height: 12),
@@ -141,7 +164,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     (t) => Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(t.label),
+                        label: Text(_tabLabel(strings, t)),
                         selected: _tab == t,
                         onSelected: (_) => setState(() => _tab = t),
                       ),
@@ -152,9 +175,9 @@ class _CollectionScreenState extends State<CollectionScreen> {
           ),
           const SizedBox(height: 12),
           TextField(
-            decoration: const InputDecoration(
-              hintText: 'Search customers by name or mobile number...',
-              prefixIcon: Icon(Icons.search),
+            decoration: InputDecoration(
+              hintText: strings.t('search_customers_hint'),
+              prefixIcon: const Icon(Icons.search),
             ),
             onChanged: (v) => setState(() => _query = v),
           ),
@@ -172,22 +195,15 @@ class _CollectionScreenState extends State<CollectionScreen> {
                     separatorBuilder: (_, __) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final c = filtered[index];
-                      final status = _computeStatus(c, today, overdueDays);
+                      final (status, statusColor) =
+                          _computeStatus(strings, c, today, overdueDays);
                       final lastPay = _lastPaymentDateFor(c);
                       final dueText = c.dueDate != null
                           ? DateFormat.yMMMd().format(c.dueDate!.toLocal())
-                          : 'Not set';
+                          : strings.t('no_due_date');
                       final lastPayText = lastPay != null
                           ? DateFormat.yMMMd().format(lastPay)
-                          : 'No payments yet';
-
-                      final statusColor = switch (status) {
-                        'Paid' => VyaPoraTheme.accentTeal,
-                        'Long Overdue' => VyaPoraTheme.dangerRed,
-                        'Overdue' => VyaPoraTheme.warningAmber,
-                        'Due Today' => VyaPoraTheme.primaryNavy,
-                        _ => VyaPoraTheme.textMuted,
-                      };
+                          : strings.t('no_payment_yet');
 
                       return Card(
                         child: Padding(
@@ -255,7 +271,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                'Due Date: $dueText  •  Last Payment: $lastPayText',
+                                '${strings.tf('due_date_label', {'date': dueText})}  •  ${strings.tf('last_payment_label', {'date': lastPayText})}',
                                 style: const TextStyle(
                                   fontSize: 12.5,
                                   color: VyaPoraTheme.textMuted,
@@ -270,7 +286,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                     FilledButton.icon(
                                       onPressed: () => widget.onRecordPayment(c),
                                       icon: const Icon(Icons.currency_rupee_rounded, size: 16),
-                                      label: const Text('Collect Payment'),
+                                      label: Text(strings.t('collect_payment')),
                                     ),
                                   if (c.outstandingBalance > 0)
                                     OutlinedButton.icon(
@@ -286,7 +302,7 @@ class _CollectionScreenState extends State<CollectionScreen> {
                                         );
                                       },
                                       icon: const Icon(Icons.message_outlined, size: 16),
-                                      label: const Text('Remind'),
+                                      label: Text(strings.t('send_reminder')),
                                     ),
                                   OutlinedButton(
                                     onPressed: () => widget.onOpenLedger(c),

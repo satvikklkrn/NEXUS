@@ -50,21 +50,51 @@ class _SplashScreenState extends State<SplashScreen>
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Container(
-                  width: 82,
-                  height: 82,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18),
+                Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Container(
+                      width: 82,
+                      height: 82,
+                      decoration: BoxDecoration(
+                        color: Colors.white,
+                        borderRadius: BorderRadius.circular(20),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.14),
+                            blurRadius: 12,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
+                      ),
+                      child: const Icon(
+                        Icons.storefront_rounded,
+                        size: 42,
+                        color: VyaPoraTheme.primaryNavy,
+                      ),
                     ),
-                  ),
-                  child: const Icon(
-                    Icons.sync_lock_rounded,
-                    size: 42,
-                    color: VyaPoraTheme.accentTeal,
-                  ),
+                    Positioned(
+                      bottom: -4,
+                      right: -4,
+                      child: Container(
+                        width: 28,
+                        height: 28,
+                        decoration: BoxDecoration(
+                          color: VyaPoraTheme.secondaryTeal,
+                          shape: BoxShape.circle,
+                          border: Border.all(
+                            color: VyaPoraTheme.primaryNavy,
+                            width: 2.5,
+                          ),
+                        ),
+                        child: const Icon(
+                          Icons.sync_rounded,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 20),
                 const Text(
@@ -81,8 +111,8 @@ class _SplashScreenState extends State<SplashScreen>
                   AppConfig.tagline,
                   style: TextStyle(
                     fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                    color: Colors.white70,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF2DD4BF),
                   ),
                 ),
                 const SizedBox(height: 32),

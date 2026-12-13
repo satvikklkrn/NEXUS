@@ -1,17 +1,27 @@
 import 'package:flutter/material.dart';
 
 class VyaPoraTheme {
-  static const Color primaryNavy = Color(0xFF0F2744);
-  static const Color primaryNavyLight = Color(0xFF1E3A5F);
+  // Stitch Design System Light & Brand Tokens
+  static const Color primaryNavy = Color(0xFF0F172A);
+  static const Color primaryNavyLight = Color(0xFF1E293B);
   static const Color accentTeal = Color(0xFF0D9488);
-  static const Color surfaceBg = Color(0xFFF4F6F9);
-  static const Color cardWhite = Colors.white;
+  static const Color secondaryTeal = Color(0xFF0F766E);
+  static const Color secondaryContainer = Color(0xFFCCFBF1);
+  static const Color onSecondaryContainer = Color(0xFF115E59);
+  static const Color surfaceBg = Color(0xFFF8FAFC);
+  static const Color surfaceLow = Color(0xFFF1F5F9);
+  static const Color cardWhite = Color(0xFFFFFFFF);
   static const Color borderGrey = Color(0xFFE2E8F0);
+  static const Color outlineVariant = Color(0xFFCBD5E1);
   static const Color textPrimary = Color(0xFF0F172A);
-  static const Color textMuted = Color(0xFF64748B);
+  static const Color textMuted = Color(0xFF475569);
+  static const Color outlineMuted = Color(0xFF64748B);
   static const Color warningAmber = Color(0xFFD97706);
-  static const Color dangerRed = Color(0xFFDC2626);
-  static const Color successGreen = Color(0xFF059669);
+  static const Color tertiaryContainer = Color(0xFFFEF3C7);
+  static const Color onTertiaryContainer = Color(0xFF92400E);
+  static const Color dangerRed = Color(0xFFB91C1C);
+  static const Color errorContainer = Color(0xFFFEE2E2);
+  static const Color successGreen = Color(0xFF0F766E);
 
   // Kept for backward compatibility with existing references.
   static const Color primaryIndigo = primaryNavy;
@@ -20,9 +30,29 @@ class VyaPoraTheme {
     final scheme = ColorScheme.fromSeed(
       seedColor: primaryNavy,
       primary: primaryNavy,
-      secondary: accentTeal,
+      onPrimary: Colors.white,
+      primaryContainer: primaryNavyLight,
+      onPrimaryContainer: surfaceLow,
+      secondary: secondaryTeal,
+      onSecondary: Colors.white,
+      secondaryContainer: secondaryContainer,
+      onSecondaryContainer: onSecondaryContainer,
+      tertiary: const Color(0xFFB45309),
+      onTertiary: Colors.white,
+      tertiaryContainer: tertiaryContainer,
+      onTertiaryContainer: onTertiaryContainer,
       surface: surfaceBg,
+      onSurface: textPrimary,
+      surfaceContainerLowest: cardWhite,
+      surfaceContainerLow: surfaceLow,
+      surfaceContainer: borderGrey,
+      surfaceContainerHigh: outlineVariant,
+      onSurfaceVariant: textMuted,
+      outline: outlineMuted,
+      outlineVariant: borderGrey,
       error: dangerRed,
+      onError: Colors.white,
+      errorContainer: errorContainer,
       brightness: Brightness.light,
     );
 
@@ -34,19 +64,39 @@ class VyaPoraTheme {
         backgroundColor: cardWhite,
         foregroundColor: textPrimary,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0.5,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
       ),
       cardTheme: CardThemeData(
-        elevation: 0,
+        elevation: 0.5,
         color: cardWhite,
-        shadowColor: Colors.black.withValues(alpha: 0.04),
+        shadowColor: const Color(0x0F0F172A),
         margin: EdgeInsets.zero,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(14),
           side: const BorderSide(color: borderGrey),
         ),
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: surfaceLow,
+        selectedColor: primaryNavy,
+        secondarySelectedColor: primaryNavy,
+        side: const BorderSide(color: borderGrey),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+        ),
+        labelStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: textMuted,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: Colors.white,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       ),
       dividerTheme: const DividerThemeData(
         color: borderGrey,
@@ -54,7 +104,7 @@ class VyaPoraTheme {
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFFF8FAFC),
+        fillColor: cardWhite,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -66,7 +116,7 @@ class VyaPoraTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: primaryNavy, width: 1.5),
+          borderSide: const BorderSide(color: accentTeal, width: 1.5),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(
@@ -119,18 +169,34 @@ class VyaPoraTheme {
   }
 
   static ThemeData dark() {
-    const darkBg = Color(0xFF0B1220);
-    const darkCard = Color(0xFF131D31);
-    const darkBorder = Color(0xFF24324B);
-    const darkText = Color(0xFFF1F5F9);
-    const darkMuted = Color(0xFF94A3B8);
+    const darkBg = Color(0xFF0B1120);
+    const darkCard = Color(0xFF111827);
+    const darkSurfaceLow = Color(0xFF1E293B);
+    const darkBorder = Color(0xFF334155);
+    const darkText = Color(0xFFF8FAFC);
+    const darkMuted = Color(0xFFCBD5E1);
+    const darkTeal = Color(0xFF2DD4BF);
 
     final scheme = ColorScheme.fromSeed(
       seedColor: primaryNavyLight,
-      primary: const Color(0xFF60A5FA),
-      secondary: const Color(0xFF2DD4BF),
+      primary: darkText,
+      onPrimary: primaryNavy,
+      primaryContainer: darkSurfaceLow,
+      onPrimaryContainer: surfaceLow,
+      secondary: darkTeal,
+      onSecondary: const Color(0xFF042F2E),
+      secondaryContainer: const Color(0xFF134E4A),
+      onSecondaryContainer: secondaryContainer,
+      tertiary: const Color(0xFFFBBF24),
       surface: darkBg,
-      error: const Color(0xFFF87171),
+      onSurface: darkText,
+      surfaceContainerLowest: darkCard,
+      surfaceContainerLow: darkSurfaceLow,
+      surfaceContainer: darkBorder,
+      onSurfaceVariant: darkMuted,
+      outline: const Color(0xFF94A3B8),
+      outlineVariant: darkBorder,
+      error: const Color(0xFFFCA5A5),
       brightness: Brightness.dark,
     );
 
@@ -142,7 +208,7 @@ class VyaPoraTheme {
         backgroundColor: darkCard,
         foregroundColor: darkText,
         elevation: 0,
-        scrolledUnderElevation: 1,
+        scrolledUnderElevation: 0.5,
         surfaceTintColor: Colors.transparent,
         centerTitle: false,
       ),
@@ -155,13 +221,33 @@ class VyaPoraTheme {
           side: const BorderSide(color: darkBorder),
         ),
       ),
+      chipTheme: ChipThemeData(
+        backgroundColor: darkSurfaceLow,
+        selectedColor: darkTeal,
+        secondarySelectedColor: darkTeal,
+        side: const BorderSide(color: darkBorder),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(999),
+        ),
+        labelStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: darkMuted,
+        ),
+        secondaryLabelStyle: const TextStyle(
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: Color(0xFF042F2E),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      ),
       dividerTheme: const DividerThemeData(
         color: darkBorder,
         thickness: 1,
       ),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
-        fillColor: const Color(0xFF0F172A),
+        fillColor: darkSurfaceLow,
         contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
@@ -173,7 +259,7 @@ class VyaPoraTheme {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(10),
-          borderSide: const BorderSide(color: Color(0xFF2DD4BF), width: 1.5),
+          borderSide: const BorderSide(color: darkTeal, width: 1.5),
         ),
       ),
       filledButtonTheme: FilledButtonThemeData(

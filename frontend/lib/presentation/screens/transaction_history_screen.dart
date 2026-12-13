@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
@@ -153,6 +154,7 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
   @override
   Widget build(BuildContext context) {
     final currency = NumberFormat.currency(locale: 'en_IN', symbol: '₹');
+    final strings = AppStrings.of(context);
     final allTxs = widget.workspace.localTransactions;
     final reversedIds = widget.workspace.reversedTransactionIds;
     final stockChanges = widget.workspace.stockMovements;
@@ -184,19 +186,19 @@ class _TransactionHistoryScreenState extends State<TransactionHistoryScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const SectionHeader(
-            title: 'Bills, Payments & Stock History',
-            subtitle: 'Search any customer, bill, payment, or stock update',
+          SectionHeader(
+            title: strings.t('history_title'),
+            subtitle: strings.t('history_sub'),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _searchCtrl,
             decoration: InputDecoration(
-              hintText: 'Search by customer or item name...',
+              hintText: strings.t('search'),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _query.isNotEmpty
                   ? IconButton(
-                      tooltip: 'Clear search',
+                      tooltip: strings.t('clear'),
                       onPressed: () {
                         _searchCtrl.clear();
                         setState(() => _query = '');

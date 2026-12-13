@@ -1,6 +1,8 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 
+import '../../core/app_strings.dart';
+
 class CashflowChart extends StatelessWidget {
   const CashflowChart({
     super.key,
@@ -15,6 +17,7 @@ class CashflowChart extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final maxVal = [sales, expenses, creditOutstanding, 100.0]
         .reduce((a, b) => a > b ? a : b);
 
@@ -25,7 +28,7 @@ class CashflowChart extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Cashflow Overview',
+              strings.t('cashflow_overview'),
               style: Theme.of(context).textTheme.titleMedium?.copyWith(
                     fontWeight: FontWeight.w700,
                   ),
@@ -49,7 +52,11 @@ class CashflowChart extends StatelessWidget {
                       sideTitles: SideTitles(
                         showTitles: true,
                         getTitlesWidget: (value, meta) {
-                          const labels = ['Sales', 'Expenses', 'Credit Due'];
+                          final labels = [
+                            strings.t('sales_label'),
+                            strings.t('expenses_label'),
+                            strings.t('credit_due_label'),
+                          ];
                           final idx = value.toInt();
                           if (idx < 0 || idx >= labels.length) {
                             return const SizedBox.shrink();

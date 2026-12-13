@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../core/app_config.dart';
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 
 class VyaPoraLogo extends StatelessWidget {
@@ -17,6 +17,7 @@ class VyaPoraLogo extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final titleColor = lightText ? Colors.white : VyaPoraTheme.primaryNavy;
     final subColor =
         lightText ? Colors.white70 : VyaPoraTheme.textMuted;
@@ -45,7 +46,7 @@ class VyaPoraLogo extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  AppConfig.appName,
+                  strings.t('app_name'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -56,7 +57,7 @@ class VyaPoraLogo extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  AppConfig.tagline,
+                  strings.t('tagline'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -90,6 +91,7 @@ class SyncStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final Color color;
     final IconData icon;
     final String label;
@@ -97,19 +99,23 @@ class SyncStatusBadge extends StatelessWidget {
     if (isSyncing) {
       color = VyaPoraTheme.primaryNavy;
       icon = Icons.sync;
-      label = 'Syncing...';
+      label = strings.t('syncing_dots');
     } else if (conflictCount > 0) {
       color = VyaPoraTheme.warningAmber;
       icon = Icons.warning_amber_rounded;
-      label = '$conflictCount Conflict${conflictCount == 1 ? '' : 's'}';
+      label = strings.tf('conflicts_count', {'count': '$conflictCount'});
     } else if (!isOnline) {
       color = VyaPoraTheme.warningAmber;
       icon = Icons.cloud_off_rounded;
-      label = pendingCount > 0 ? 'Offline ($pendingCount queued)' : 'Offline';
+      label = pendingCount > 0
+          ? '${strings.t('offline')} (${strings.tf('pending_count', {'count': '$pendingCount'})})'
+          : strings.t('offline');
     } else {
       color = VyaPoraTheme.accentTeal;
       icon = Icons.cloud_done_rounded;
-      label = pendingCount > 0 ? 'Online ($pendingCount pending)' : 'Synced';
+      label = pendingCount > 0
+          ? strings.tf('pending_count', {'count': '$pendingCount'})
+          : strings.t('synced');
     }
 
     return Container(
@@ -179,44 +185,45 @@ class MetricKpiCard extends StatelessWidget {
                     child: Icon(icon, size: 18, color: accentColor),
                   ),
                   const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: VyaPoraTheme.textMuted,
-                      ),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
-                    color: Theme.of(context).colorScheme.onSurface,
-                    letterSpacing: -0.4,
-                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                value,
+                style: TextStyle(
+                  fontSize: 24,
+                  fontWeight: FontWeight.w800,
+                  color: Theme.of(context).colorScheme.onSurface,
+                  letterSpacing: -0.5,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 12,
-                  color: VyaPoraTheme.textMuted,
-                ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
+            ),
             ],
           ),
         ),

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: vyapora-sync-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.11"
+      - key: VYA_PORA_CORS_ORIGINS
+        value: "*"
+      - key: VYA_PORA_DATABASE_URL
+        value: ""

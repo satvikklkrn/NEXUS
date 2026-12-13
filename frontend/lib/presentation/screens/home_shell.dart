@@ -106,11 +106,11 @@ class _HomeShellState extends State<HomeShell> {
     final isSimple = widget.workspace.isSimpleMode;
     final items = <(LedgerSubView, IconData, String)>[
       if (isSimple) ...[
-        (LedgerSubView.dashboard, Icons.home_outlined, 'Home'),
-        (LedgerSubView.billing, Icons.point_of_sale_outlined, 'New Bill'),
-        (LedgerSubView.payments, Icons.currency_rupee_rounded, 'Collect Money'),
-        (LedgerSubView.customers, Icons.people_outline_rounded, 'Customers'),
-        (LedgerSubView.inventory, Icons.inventory_2_outlined, 'My Stock'),
+        (LedgerSubView.dashboard, Icons.home_outlined, strings.t('home')),
+        (LedgerSubView.billing, Icons.point_of_sale_outlined, strings.t('new_bill')),
+        (LedgerSubView.payments, Icons.currency_rupee_rounded, strings.t('collect_money')),
+        (LedgerSubView.customers, Icons.people_outline_rounded, strings.t('customers_simple')),
+        (LedgerSubView.inventory, Icons.inventory_2_outlined, strings.t('my_stock')),
       ] else ...[
         (LedgerSubView.dashboard, Icons.dashboard_outlined, strings.t('dashboard')),
         (LedgerSubView.customers, Icons.people_outline_rounded, strings.t('customers')),
@@ -298,7 +298,7 @@ class _HomeShellState extends State<HomeShell> {
               padding: const EdgeInsets.symmetric(vertical: 12),
               decoration: BoxDecoration(
                 color: selected
-                    ? VyaPoraTheme.primaryNavy.withValues(alpha: 0.12)
+                    ? Theme.of(context).colorScheme.primary
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(10),
               ),
@@ -306,8 +306,8 @@ class _HomeShellState extends State<HomeShell> {
                 child: Icon(
                   icon,
                   color: selected
-                      ? VyaPoraTheme.accentTeal
-                      : Theme.of(context).iconTheme.color,
+                      ? Theme.of(context).colorScheme.onPrimary
+                      : Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
               ),
             ),
@@ -315,27 +315,35 @@ class _HomeShellState extends State<HomeShell> {
         );
       }
 
-      return ListTile(
-        dense: true,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        selected: selected,
-        selectedTileColor: VyaPoraTheme.primaryNavy.withValues(alpha: 0.08),
-        leading: Icon(
-          icon,
-          size: 20,
-          color: selected ? VyaPoraTheme.accentTeal : null,
-        ),
-        title: Text(
-          label,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            fontSize: 13.5,
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 4),
+        child: ListTile(
+          dense: true,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          selected: selected,
+          selectedTileColor: Theme.of(context).colorScheme.primary,
+          leading: Icon(
+            icon,
+            size: 20,
+            color: selected
+                ? Theme.of(context).colorScheme.onPrimary
+                : Theme.of(context).colorScheme.onSurfaceVariant,
           ),
+          title: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+              fontSize: 13.5,
+              color: selected
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          trailing: trailing,
+          onTap: onTap,
         ),
-        trailing: trailing,
-        onTap: onTap,
       );
     }
 
@@ -350,7 +358,9 @@ class _HomeShellState extends State<HomeShell> {
               ),
               if (!inDrawer)
                 IconButton(
-                  tooltip: collapsed ? 'Expand sidebar' : 'Collapse sidebar',
+                  tooltip: collapsed
+                      ? strings.t('expand_sidebar')
+                      : strings.t('collapse_sidebar'),
                   visualDensity: VisualDensity.compact,
                   onPressed: () =>
                       setState(() => _sidebarCollapsed = !_sidebarCollapsed),
@@ -449,6 +459,48 @@ class _HomeShellState extends State<HomeShell> {
             ],
           ),
         ),
+        if (!collapsed)
+          Padding(
+            padding: const EdgeInsets.all(12),
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.workspace.settings.businessName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: Theme.of(context).colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    widget.workspace.isSimpleMode
+                        ? strings.t('simple_mode')
+                        : strings.t('advanced_mode'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.secondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -486,7 +538,9 @@ class _HomeShellState extends State<HomeShell> {
               _ => 4,
             };
 
-            return Scaffold(
+            return AppStringsScope(
+              strings: strings,
+              child: Scaffold(
               key: _scaffoldKey,
               drawer: isDesktop
                   ? null
@@ -523,9 +577,9 @@ class _HomeShellState extends State<HomeShell> {
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: Chip(
-                        label: const Text(
-                          'DEMO',
-                          style: TextStyle(
+                        label: Text(
+                          strings.t('demo_badge'),
+                          style: const TextStyle(
                             fontSize: 11,
                             fontWeight: FontWeight.w800,
                             color: VyaPoraTheme.warningAmber,
@@ -629,12 +683,13 @@ class _HomeShellState extends State<HomeShell> {
                           selectedIcon: const Icon(Icons.badge_rounded),
                           label: strings.t('profile'),
                         ),
-                        const NavigationDestination(
-                          icon: Icon(Icons.menu_rounded),
-                          label: 'Menu',
+                        NavigationDestination(
+                          icon: const Icon(Icons.menu_rounded),
+                          label: strings.t('menu'),
                         ),
                       ],
                     ),
+              ),
             );
           },
         );

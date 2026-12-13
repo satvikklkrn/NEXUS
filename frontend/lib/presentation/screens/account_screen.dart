@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../../domain/services/backup_service.dart';
@@ -463,8 +464,17 @@ class _AccountScreenState extends State<AccountScreen> {
     );
   }
 
+  String _subLabel(AppStrings strings, AccountSubsection s) {
+    return switch (s) {
+      AccountSubsection.customerKhata => strings.t('customer_khata'),
+      AccountSubsection.supplierKhata => strings.t('supplier_khata'),
+      AccountSubsection.downloadBackup => strings.t('download_backup'),
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     return Column(
       children: [
         Padding(
@@ -482,7 +492,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     (s) => Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: ChoiceChip(
-                        label: Text(s.label),
+                        label: Text(_subLabel(strings, s)),
                         selected: _subsection == s,
                         onSelected: (_) => setState(() => _subsection = s),
                       ),
@@ -680,18 +690,18 @@ class _AccountScreenState extends State<AccountScreen> {
   }
 
   Widget _buildBackupView() {
+    final strings = AppStrings.of(context);
     final lastBackup = widget.workspace.settings.lastBackupAt;
     final lastBackupLabel = lastBackup != null
         ? DateFormat.yMMMd().add_jm().format(lastBackup.toLocal())
-        : 'No backup created yet';
+        : strings.t('no_backup_yet');
 
     return ListView(
       padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
       children: [
-        const SectionHeader(
-          title: 'Shop Data Backup & Restore',
-          subtitle:
-              'Save a full copy of your shop records or restore them safely on Android & Web',
+        SectionHeader(
+          title: strings.t('backup_title'),
+          subtitle: strings.t('backup_sub'),
         ),
         const SizedBox(height: 16),
         Card(
@@ -710,7 +720,7 @@ class _AccountScreenState extends State<AccountScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Last Backup Date: $lastBackupLabel',
+                        strings.tf('last_backup_date', {'date': lastBackupLabel}),
                         style: const TextStyle(fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -718,12 +728,14 @@ class _AccountScreenState extends State<AccountScreen> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  'Backup File Information (v${BackupService.currentBackupVersion}): '
-                  '${widget.workspace.customers.length} customers, '
-                  '${widget.workspace.suppliers.length} suppliers, '
-                  '${widget.workspace.products.length} products, '
-                  '${widget.workspace.localTransactions.length} bills/payments/stock entries, '
-                  '${widget.workspace.historyEntries.length} audit records & shop settings.',
+                  strings.tf('backup_info', {
+                    'ver': '${BackupService.currentBackupVersion}',
+                    'cust': '${widget.workspace.customers.length}',
+                    'sup': '${widget.workspace.suppliers.length}',
+                    'prod': '${widget.workspace.products.length}',
+                    'tx': '${widget.workspace.localTransactions.length}',
+                    'hist': '${widget.workspace.historyEntries.length}',
+                  }),
                   style: const TextStyle(
                     fontSize: 13,
                     color: VyaPoraTheme.textMuted,
@@ -737,17 +749,17 @@ class _AccountScreenState extends State<AccountScreen> {
                     FilledButton.icon(
                       onPressed: _downloadJsonBackup,
                       icon: const Icon(Icons.backup_rounded, size: 18),
-                      label: const Text('Create Backup (.json)'),
+                      label: Text(strings.t('create_backup_json')),
                     ),
                     OutlinedButton.icon(
                       onPressed: _downloadCsvBackup,
                       icon: const Icon(Icons.table_chart_outlined, size: 18),
-                      label: const Text('Export CSV (Excel)'),
+                      label: Text(strings.t('export_csv')),
                     ),
                     OutlinedButton.icon(
                       onPressed: _restoreBackup,
                       icon: const Icon(Icons.restore_rounded, size: 18),
-                      label: const Text('Restore Backup'),
+                      label: Text(strings.t('restore_backup')),
                     ),
                   ],
                 ),

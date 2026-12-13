@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../widgets/fintech_widgets.dart';
 
@@ -21,6 +22,56 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
   final _supportFormKey = GlobalKey<FormState>();
   final _subjectCtrl = TextEditingController();
   final _messageCtrl = TextEditingController();
+
+  static const _knTopics = [
+    _HelpTopic(
+      category: 'ಎ. ಪ್ರಾರಂಭಿಕ ಮಾಹಿತಿ',
+      icon: Icons.rocket_launch_outlined,
+      title: 'ವ್ಯಾಪೋರ ಪರಿಚಯ ಮತ್ತು ಅಂಗಡಿ ವಿವರ',
+      steps: [
+        '1. ನಿಮ್ಮ ಅಂಗಡಿ ಹೆಸರು, ಮಾಲೀಕರ ಹೆಸರು ಮತ್ತು ಭಾವಚಿತ್ರವನ್ನು ಸೇರಿಸಲು ಪ್ರೊಫೈಲ್ ತೆರೆಯಿರಿ.',
+        '2. ಗ್ರಾಹಕರನ್ನು ಸೇರಿಸಲು ಖಾತೆ ಪುಸ್ತಕ → ಗ್ರಾಹಕರು ವಿಭಾಗಕ್ಕೆ ಹೋಗಿ.',
+        '3. ದಾಸ್ತಾನು ಸೇರಿಸಲು ನನ್ನ ದಾಸ್ತಾನು ವಿಭಾಗದಲ್ಲಿ ಹೊಸ ವಸ್ತು ಸೇರಿಸಿ.',
+      ],
+    ),
+    _HelpTopic(
+      category: 'ಬಿ. ಗ್ರಾಹಕರ ನಿರ್ವಹಣೆ',
+      icon: Icons.people_outline_rounded,
+      title: 'ಗ್ರಾಹಕರು, ಸಾಲದ ಬಿಲ್ ಮತ್ತು ಪಾವತಿಗಳು',
+      steps: [
+        '1. ಹೊಸ ಬಿಲ್ ಮೂಲಕ ನಗದು, ಯುಪಿಐ ಅಥವಾ ಸಾಲದ ಬಿಲ್ ತಯಾರಿಸಿ.',
+        '2. ಗ್ರಾಹಕ ಖಾತಾದಲ್ಲಿ ಒಟ್ಟು ಸಾಲ, ಪಾವತಿ ಮತ್ತು ಬಾಕಿ ಮೊತ್ತವನ್ನು ನೋಡಿ.',
+        '3. ಹಣ ಪಡೆಯಲು ವಸೂಲಿ ಅಥವಾ ಹಣ ಪಡೆಯಿರಿ ವಿಭಾಗವನ್ನು ಬಳಸಿ.',
+      ],
+    ),
+    _HelpTopic(
+      category: 'ಸಿ. ಪೂರೈಕೆದಾರರ ನಿರ್ವಹಣೆ',
+      icon: Icons.storefront_outlined,
+      title: 'ಪೂರೈಕೆದಾರರು ಮತ್ತು ಕೊಡಬೇಕಾದ ಹಣ',
+      steps: [
+        '1. ಖಾತೆಗಳು → ಪೂರೈಕೆದಾರ ಖಾತಾ ತೆರೆಯಿರಿ.',
+        '2. ಪೂರೈಕೆದಾರರನ್ನು ಸೇರಿಸಿ ಮತ್ತು ಖರೀದಿ ಹಾಗೂ ಪಾವತಿಗಳನ್ನು ದಾಖಲಿಸಿ.',
+      ],
+    ),
+    _HelpTopic(
+      category: 'ಡಿ. ಆಫ್‌ಲೈನ್ ಬಳಕೆ',
+      icon: Icons.cloud_off_rounded,
+      title: 'ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದೆ ವ್ಯಾಪೋರ ಬಳಸುವುದು',
+      steps: [
+        '1. ಇಂಟರ್ನೆಟ್ ಇಲ್ಲದಿದ್ದರೂ ಬಿಲ್ ಮತ್ತು ಪಾವತಿಗಳು ಫೋನ್‌ನಲ್ಲಿ ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಯುತ್ತವೆ.',
+        '2. ಇಂಟರ್ನೆಟ್ ಬಂದ ತಕ್ಷಣ ಎಲ್ಲಾ ದಾಖಲೆಗಳು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಸಿಂಕ್ ಆಗುತ್ತವೆ.',
+      ],
+    ),
+    _HelpTopic(
+      category: 'ಇ. ಬ್ಯಾಕಪ್ ಮತ್ತು ಮರುಸ್ಥಾಪನೆ',
+      icon: Icons.backup_outlined,
+      title: 'ಅಂಗಡಿ ಮಾಹಿತಿ ಬ್ಯಾಕಪ್ ತೆಗೆದುಕೊಳ್ಳುವುದು',
+      steps: [
+        '1. ಖಾತೆಗಳು → ಬ್ಯಾಕಪ್ ವಿಭಾಗದಿಂದ ಪೂರ್ಣ ಬ್ಯಾಕಪ್ ಫೈಲ್ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ.',
+        '2. ಬ್ಯಾಕಪ್ ಮರುಸ್ಥಾಪಿಸಿ ಬಟನ್ ಒತ್ತಿ ನಿಮ್ಮ ಮಾಹಿತಿಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಮರಳಿ ಪಡೆಯಿರಿ.',
+      ],
+    ),
+  ];
 
   static const _topics = [
     _HelpTopic(
@@ -120,8 +171,10 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final q = _query.trim().toLowerCase();
-    final filtered = _topics.where((t) {
+    final sourceTopics = strings.code == 'kn' ? _knTopics : _topics;
+    final filtered = sourceTopics.where((t) {
       if (q.isEmpty) return true;
       return t.category.toLowerCase().contains(q) ||
           t.title.toLowerCase().contains(q) ||
@@ -131,24 +184,24 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
     return ListView(
       padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
       children: [
-        const SectionHeader(
-          title: 'Help & Support Centre',
-          subtitle: 'Step-by-step guides for merchants, staff, and offline billing',
+        SectionHeader(
+          title: strings.t('help_title'),
+          subtitle: strings.t('help_sub'),
         ),
         const SizedBox(height: 12),
         TextField(
-          decoration: const InputDecoration(
-            hintText: 'Search help topics (e.g., offline, khata, backup, supplier)...',
-            prefixIcon: Icon(Icons.search),
+          decoration: InputDecoration(
+            hintText: strings.t('search_help_hint'),
+            prefixIcon: const Icon(Icons.search),
           ),
           onChanged: (v) => setState(() => _query = v),
         ),
         const SizedBox(height: 14),
         if (filtered.isEmpty)
-          const EmptyStateCard(
+          EmptyStateCard(
             icon: Icons.search_off_rounded,
-            title: 'No matching help topics',
-            message: 'Try another keyword like offline, sync, khata, or backup.',
+            title: strings.t('no_products_found'),
+            message: strings.t('help_sub'),
           )
         else
           ...filtered.map(
@@ -197,31 +250,31 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'H. Contact Support',
-                    style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+                  Text(
+                    strings.t('contact_support'),
+                    style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Prepare a support request summary to share with your Vya.pora support contact.',
-                    style: TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
+                  Text(
+                    strings.t('help_sub'),
+                    style: const TextStyle(fontSize: 12.5, color: VyaPoraTheme.textMuted),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _subjectCtrl,
-                    decoration: const InputDecoration(labelText: 'Issue Subject *'),
+                    decoration: InputDecoration(labelText: strings.t('reason_req')),
                     validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        (v == null || v.trim().isEmpty) ? strings.t('reason_req') : null,
                   ),
                   const SizedBox(height: 10),
                   TextFormField(
                     controller: _messageCtrl,
                     maxLines: 3,
-                    decoration: const InputDecoration(
-                      labelText: 'Describe your question or issue *',
+                    decoration: InputDecoration(
+                      labelText: strings.t('note_optional'),
                     ),
                     validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        (v == null || v.trim().isEmpty) ? strings.t('reason_req') : null,
                   ),
                   const SizedBox(height: 12),
                   Align(
@@ -229,7 +282,7 @@ class _HelpSupportScreenState extends State<HelpSupportScreen> {
                     child: FilledButton.icon(
                       onPressed: _copySupportDraft,
                       icon: const Icon(Icons.copy_rounded, size: 17),
-                      label: const Text('Prepare & Copy Support Request'),
+                      label: Text(strings.t('send_message_support')),
                     ),
                   ),
                 ],

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'core/app_config.dart';
+import 'core/app_strings.dart';
 import 'core/app_theme.dart';
 import 'data/local/local_store_factory.dart';
 import 'data/local/vyapora_db_factory.dart';
@@ -74,13 +75,17 @@ class _VyaPoraAppState extends State<VyaPoraApp> {
         }
 
         final isDark = widget.workspace.settings.isDarkMode;
-        return MaterialApp(
-          title: AppConfig.appName,
-          debugShowCheckedModeBanner: false,
-          theme: VyaPoraTheme.light(),
-          darkTheme: VyaPoraTheme.dark(),
-          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
-          home: rootScreen,
+        final strings = AppStrings(widget.workspace.settings.languageCode);
+        return AppStringsScope(
+          strings: strings,
+          child: MaterialApp(
+            title: strings.t('app_name'),
+            debugShowCheckedModeBanner: false,
+            theme: VyaPoraTheme.light(),
+            darkTheme: VyaPoraTheme.dark(),
+            themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            home: rootScreen,
+          ),
         );
       },
     );

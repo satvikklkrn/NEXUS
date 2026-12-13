@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../../domain/models/phase2_models.dart';
 import '../state/workspace_controller.dart';
@@ -176,6 +177,7 @@ class _MultiDeviceScreenState extends State<MultiDeviceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final members = widget.workspace.teamMembers;
     final activeCount = members.where((m) => m.status == 'active').length;
 
@@ -183,13 +185,12 @@ class _MultiDeviceScreenState extends State<MultiDeviceScreen> {
       padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
       children: [
         SectionHeader(
-          title: 'Multi-Device & Team Access',
-          subtitle:
-              'Manage family members, business partners, staff & connected devices ($activeCount active)',
+          title: strings.t('multi_device_title'),
+          subtitle: '${strings.t('multi_device_sub')} ($activeCount)',
           trailing: FilledButton.icon(
             onPressed: _openInviteDialog,
             icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-            label: const Text('Invite Member'),
+            label: Text(strings.t('invite_member')),
           ),
         ),
         const SizedBox(height: 14),
@@ -214,10 +215,9 @@ class _MultiDeviceScreenState extends State<MultiDeviceScreen> {
         if (members.isEmpty)
           EmptyStateCard(
             icon: Icons.devices_other_rounded,
-            title: 'No team devices added yet',
-            message:
-                'Invite family members, partners, or staff with role-based permissions.',
-            actionLabel: 'Invite Member',
+            title: strings.t('no_team_members'),
+            message: strings.t('multi_device_sub'),
+            actionLabel: strings.t('invite_member'),
             onAction: _openInviteDialog,
           )
         else

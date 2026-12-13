@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../core/app_strings.dart';
 import '../../core/app_theme.dart';
 import '../state/workspace_controller.dart';
 import '../widgets/fintech_widgets.dart';
@@ -255,6 +256,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final strings = AppStrings.of(context);
     final s = widget.workspace.settings;
     Uint8List? photoBytes;
     if (s.profilePhotoBase64.isNotEmpty) {
@@ -267,14 +269,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       padding: EdgeInsets.all(widget.isDesktop ? 24 : 16),
       children: [
         SectionHeader(
-          title: 'Merchant & Business Profile',
-          subtitle: 'Manage your profile photo and store identity',
+          title: strings.t('profile_title'),
+          subtitle: strings.t('profile_sub'),
           trailing: _editing
               ? null
               : FilledButton.icon(
                   onPressed: () => setState(() => _editing = true),
                   icon: const Icon(Icons.edit_outlined, size: 17),
-                  label: const Text('Edit Profile'),
+                  label: Text(strings.t('edit')),
                 ),
         ),
         const SizedBox(height: 16),
@@ -374,26 +376,26 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   TextFormField(
                     controller: _businessCtrl,
                     enabled: _editing,
-                    decoration: const InputDecoration(labelText: 'Business Name *'),
+                    decoration: InputDecoration(labelText: strings.t('business_name')),
                     validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        (v == null || v.trim().isEmpty) ? strings.t('business_name') : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _ownerCtrl,
                     enabled: _editing,
-                    decoration: const InputDecoration(labelText: 'Owner Name *'),
+                    decoration: InputDecoration(labelText: strings.t('owner_name')),
                     validator: (v) =>
-                        (v == null || v.trim().isEmpty) ? 'Required' : null,
+                        (v == null || v.trim().isEmpty) ? strings.t('owner_name') : null,
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _phoneCtrl,
                     enabled: _editing,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Phone Number *'),
+                    decoration: InputDecoration(labelText: strings.t('phone_number')),
                     validator: (v) => (v == null || v.trim().length < 7)
-                        ? 'Enter valid phone number'
+                        ? strings.t('phone_number')
                         : null,
                   ),
                   const SizedBox(height: 12),
@@ -404,7 +406,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           controller: _typeCtrl,
                           enabled: _editing,
                           decoration:
-                              const InputDecoration(labelText: 'Business Type'),
+                              InputDecoration(labelText: strings.t('business_type')),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -412,8 +414,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         child: TextFormField(
                           controller: _categoryCtrl,
                           enabled: _editing,
-                          decoration: const InputDecoration(
-                            labelText: 'Business Category',
+                          decoration: InputDecoration(
+                            labelText: strings.t('business_category'),
                           ),
                         ),
                       ),
@@ -425,17 +427,17 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     enabled: _editing,
                     maxLines: 2,
                     decoration:
-                        const InputDecoration(labelText: 'Business Address'),
+                        InputDecoration(labelText: strings.t('business_address')),
                   ),
                   const SizedBox(height: 12),
                   TextFormField(
                     controller: _emailCtrl,
                     enabled: _editing,
                     keyboardType: TextInputType.emailAddress,
-                    decoration: const InputDecoration(labelText: 'Email Address'),
+                    decoration: InputDecoration(labelText: strings.t('email_address')),
                     validator: (v) {
                       if (v == null || v.trim().isEmpty) return null;
-                      if (!v.contains('@')) return 'Enter a valid email';
+                      if (!v.contains('@')) return strings.t('email_address');
                       return null;
                     },
                   ),
@@ -446,12 +448,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       children: [
                         OutlinedButton(
                           onPressed: _cancelEdit,
-                          child: const Text('Cancel Changes'),
+                          child: Text(strings.t('cancel')),
                         ),
                         const SizedBox(width: 10),
                         FilledButton(
                           onPressed: _saveProfile,
-                          child: const Text('Save Changes'),
+                          child: Text(strings.t('save_changes')),
                         ),
                       ],
                     ),
