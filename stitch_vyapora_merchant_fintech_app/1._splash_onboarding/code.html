@@ -1,0 +1,234 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Vyapora — Splash &amp; Onboarding</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'teal-accent': '#0D9488',
+        'amber-due': '#D97706',
+        'navy-brand': '#0F172A',
+        'slate-border': '#E2E8F0',
+        'light-primary': '#0F172A',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#E2E8F0',
+        'light-on-primary-container': '#0F172A',
+        'light-secondary': '#0F766E',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#CCFBF1',
+        'light-on-secondary-container': '#115E59',
+        'light-tertiary': '#B45309',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#FEF3C7',
+        'light-on-tertiary-container': '#92400E',
+        'light-error': '#B91C1C',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FEE2E2',
+        'light-on-error-container': '#991B1B',
+        'light-background': '#F8FAFC',
+        'light-on-background': '#0F172A',
+        'light-surface': '#F8FAFC',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#F1F5F9',
+        'light-surface-container': '#E2E8F0',
+        'light-surface-container-high': '#CBD5E1',
+        'light-on-surface': '#0F172A',
+        'light-on-surface-variant': '#475569',
+        'light-outline': '#64748B',
+        'light-outline-variant': '#E2E8F0',
+        'dark-primary': '#F8FAFC',
+        'dark-on-primary': '#0F172A',
+        'dark-primary-container': '#1E293B',
+        'dark-on-primary-container': '#F1F5F9',
+        'dark-secondary': '#2DD4BF',
+        'dark-on-secondary': '#042F2E',
+        'dark-secondary-container': '#134E4A',
+        'dark-on-secondary-container': '#CCFBF1',
+        'dark-tertiary': '#FBBF24',
+        'dark-on-tertiary': '#451A03',
+        'dark-tertiary-container': '#78350F',
+        'dark-on-tertiary-container': '#FEF3C7',
+        'dark-error': '#FCA5A5',
+        'dark-on-error': '#7F1D1D',
+        'dark-error-container': '#991B1B',
+        'dark-on-error-container': '#FEE2E2',
+        'dark-background': '#0B1120',
+        'dark-on-background': '#F1F5F9',
+        'dark-surface': '#0B1120',
+        'dark-surface-container-lowest': '#111827',
+        'dark-surface-container-low': '#1E293B',
+        'dark-surface-container': '#334155',
+        'dark-surface-container-high': '#475569',
+        'dark-on-surface': '#F8FAFC',
+        'dark-on-surface-variant': '#CBD5E1',
+        'dark-outline': '#94A3B8',
+        'dark-outline-variant': '#334155',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'DEFAULT': '10px',
+        'md': '12px',
+        'lg': '14px',
+        'xl': '20px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '24px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Archivo"', 'sans-serif'],
+        'headline': ['"Archivo"', 'sans-serif'],
+        'title': ['"Commissioner"', 'sans-serif'],
+        'body': ['"Commissioner"', 'sans-serif'],
+        'label': ['"Commissioner"', 'sans-serif'],
+        'mono': ['"Source Code Pro"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['36px', { lineHeight: '42px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '700' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['16px', { lineHeight: '22px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '200ms',
+        'surface-exit': '150ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Commissioner:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-primary text-light-on-primary font-body antialiased overflow-x-hidden">
+  <div class="min-h-[884px] w-full max-w-[430px] mx-auto flex flex-col justify-between px-page-margin py-gutter-xl bg-light-primary" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Top Skip -->
+    
+
+    <!-- Centered Brand Logo + Tagline -->
+    <main class="flex flex-col items-center gap-gutter-xl my-auto py-gutter-lg">
+      <div class="flex flex-col items-center gap-gutter-md text-center">
+        <div class="w-20 h-20 rounded-xl bg-light-surface-container-lowest text-light-primary flex items-center justify-center shadow-sm relative">
+          <span class="material-symbols-outlined text-display-lg" aria-hidden="true">storefront</span>
+          <span class="w-6 h-6 rounded-full bg-light-secondary text-light-on-secondary flex items-center justify-center absolute -bottom-1 -right-1 border-2 border-light-primary">
+            <span class="material-symbols-outlined text-label-lg" aria-hidden="true">sync</span>
+          </span>
+        </div>
+        <div>
+          <h1 data-design-text-token="display-lg-mobile" class="font-headline text-display-lg-mobile text-light-on-primary">Vyapora</h1>
+          <p data-design-text-token="title-md" class="font-body text-title-md text-dark-secondary mt-gutter-xs">Sync it, Trust it....</p>
+          <p data-design-text-token="label-sm" class="font-body text-label-sm text-light-primary-container mt-gutter-xs">Professional Accounting for Indian Businesses</p>
+        </div>
+      </div>
+
+      <!-- 3 Business-Focused Accounting Cards -->
+      <section aria-label="Professional accounting capabilities" class="w-full flex flex-col gap-gutter-md">
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-sm">
+          <div class="flex items-center gap-gutter-md">
+            <span class="w-11 h-11 rounded bg-light-primary-container text-light-on-primary-container flex items-center justify-center shrink-0">
+              <span class="material-symbols-outlined text-headline-md" aria-hidden="true">table_chart</span>
+            </span>
+            <div>
+              <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-primary dark:text-dark-primary">1. Structured Financial Tables</h2>
+              <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Clean tabular records for sales, payables, and settlements.</p>
+            </div>
+          </div>
+          <!-- Compact Ledger Preview Table -->
+          <div class="border border-light-outline-variant rounded overflow-hidden">
+            <table class="w-full text-left border-collapse">
+              <thead class="bg-light-surface-container-low">
+                <tr>
+                  <th class="px-gutter-sm py-gutter-xs font-body text-label-sm text-light-on-surface-variant">Party</th>
+                  <th class="px-gutter-sm py-gutter-xs font-body text-label-sm text-light-on-surface-variant text-right">Debit</th>
+                  <th class="px-gutter-sm py-gutter-xs font-body text-label-sm text-light-on-surface-variant text-right">Credit</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-light-outline-variant">
+                <tr>
+                  <td class="px-gutter-sm py-gutter-xs font-body text-label-sm text-light-primary">Ramesh Patil</td>
+                  <td class="px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-tertiary text-right tabular-nums">₹3,200.00</td>
+                  <td class="px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-on-surface-variant text-right tabular-nums">—</td>
+                </tr>
+                <tr>
+                  <td class="px-gutter-sm py-gutter-xs font-body text-label-sm text-light-primary">Lakshmi Devi</td>
+                  <td class="px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-on-surface-variant text-right tabular-nums">—</td>
+                  <td class="px-gutter-sm py-gutter-xs font-mono text-mono-sm text-light-secondary text-right tabular-nums">₹1,200.00</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center gap-gutter-md">
+          <span class="w-11 h-11 rounded bg-light-secondary-container text-light-on-secondary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">receipt_long</span>
+          </span>
+          <div>
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-primary dark:text-dark-primary">2. Detailed Ledger View</h2>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Audit-ready voucher history with synced payment modes.</p>
+          </div>
+        </article>
+
+        <article class="bg-light-surface-container-lowest dark:bg-dark-surface-container-lowest border border-light-outline-variant dark:border-dark-outline-variant rounded-lg p-gutter-lg shadow-sm flex items-center gap-gutter-md">
+          <span class="w-11 h-11 rounded bg-light-tertiary-container text-light-on-tertiary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-headline-md" aria-hidden="true">assessment</span>
+          </span>
+          <div>
+            <h2 data-design-text-token="title-md" class="font-body text-title-md text-light-primary dark:text-dark-primary">3. Customer Balance Reports</h2>
+            <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant dark:text-dark-on-surface-variant">Party-wise aging dues, net receivables, and CSV/JSON exports.</p>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <!-- Bottom Progress & Large CTA -->
+    <footer class="flex flex-col gap-gutter-lg pt-gutter-md">
+      <div class="flex items-center justify-center gap-gutter-sm" aria-label="Slide 1 of 3">
+        <span class="w-6 h-2 rounded-full bg-dark-secondary"></span>
+        <span class="w-2 h-2 rounded-full bg-light-on-surface-variant"></span>
+        <span class="w-2 h-2 rounded-full bg-light-on-surface-variant"></span>
+      </div>
+      <button type="button" class="w-full min-h-[52px] px-gutter-xl py-gutter-md rounded-lg bg-light-secondary text-light-on-secondary font-body text-label-lg flex items-center justify-center gap-gutter-sm shadow-sm hover:opacity-95">
+        <span data-design-text-token="label-lg">Open Business Ledger</span>
+        <span class="material-symbols-outlined text-headline-md" aria-hidden="true">arrow_forward</span>
+      </button>
+    </footer>
+
+  </div>
+
+
+</body></html>
